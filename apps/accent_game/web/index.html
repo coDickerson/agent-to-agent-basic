@@ -4,8 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Hear the dial</title>
+    <link id="tab-icon" rel="icon" href="data:,"><!-- the orb, once it's drawn (app.js) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Work+Sans:wght@400;600&display=swap">
     <link rel="stylesheet" href="../shared/base.css">
     <link rel="stylesheet" href="style.css">
 </head>
@@ -15,38 +16,83 @@
 
     <header>
         <img class="logo" src="../shared/assets/deepgram-wordmark.svg" alt="Deepgram">
-        <div class="status">
-            <span class="pill" title="Round"><span>round</span><b id="round">–</b></span>
-            <span class="pill" title="Your score"><span>score</span><b id="score">0</b></span>
-            <span class="pill" title="Steering: the secret is a steering dial"><span id="steer-dot" class="dot"></span><span id="steer-label">steering</span></span>
-            <span class="pill" id="llm" title="The LLM">llm</span>
+        <div class="status leader">
+            <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+                <defs>
+                    <filter id="board-lens" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+                        <feImage id="board-lens-map" width="100%" height="100%" preserveAspectRatio="none" result="lens"/>
+                        <feDisplacementMap in="SourceGraphic" in2="lens" scale="15" xChannelSelector="R" yChannelSelector="G"/>
+                        <feColorMatrix type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="red"/>
+                        <feDisplacementMap in="SourceGraphic" in2="lens" scale="13" xChannelSelector="R" yChannelSelector="G"/>
+                        <feColorMatrix type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="green"/>
+                        <feDisplacementMap in="SourceGraphic" in2="lens" scale="11" xChannelSelector="R" yChannelSelector="G"/>
+                        <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0" result="blue"/>
+                        <feBlend in="red" in2="green" mode="screen" result="rg"/>
+                        <feBlend in="rg" in2="blue" mode="screen"/>
+                    </filter>
+                </defs>
+            </svg>
+            <button class="pill" id="sign-out" title="Sign out" hidden><span>Sign out</span></button>
+            <button class="pill" id="board-toggle" aria-expanded="false" aria-controls="board" title="Leaderboard">
+                <span aria-hidden="true">🏆</span><span>Leaderboard</span><b id="my-rank"></b>
+            </button>
+            <section id="board" class="panel board" hidden></section>
+            <div class="stats">
+                <span class="pill" title="Round"><span>Round</span><b id="round">0</b></span>
+                <span class="pill" title="Your score"><span>Score</span><b id="score">0</b></span>
+                <span class="pill" title="The LLM"><span>LLM</span><b id="llm">–</b></span>
+            </div>
         </div>
     </header>
 
     <main>
+        <!-- before you play, if the server asks you to sign in (sign-in.js) -->
+        <section id="sign-in" class="sign-in" hidden>
+            <button id="google" class="cta" title="Sign in with Google"><span class="txt">Sign in with Google</span><span class="fill" aria-hidden="true"><span class="txt">Sign in with Google</span></span><span class="knob" aria-hidden="true"><svg class="icon in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg><svg class="icon out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg></span></button>
+            <p id="sign-in-note" class="hint offer">Your score and rounds stay with your Google account.</p>
+        </section>
+
+        <!-- the harder level: an accent, an emotion and a character at once (shown once the server offers it) -->
+        <button id="harder" class="harder" type="button" aria-pressed="false" hidden
+                title="One voice with an accent, an emotion and a character at once: name all three">Harder level?</button>
         <nav id="modes" class="modes" aria-label="Kind of dial"></nav>
 
         <section class="game">
             <div class="stage">
                 <canvas id="orb"></canvas>
-                <div id="meter" class="meter" title="Each clue: how strong the dial is, and what a right guess is worth"></div>
+                <div class="meter-block">
+                    <p id="meter-guide" class="meter-guide"></p>
+                    <div class="meter-row">
+                        <div class="meter">
+                            <div class="meter-labels" aria-hidden="true"><b>POINTS</b><b>GAIN</b></div>
+                            <ol id="meter" aria-label="Clues in playing order" aria-describedby="meter-guide"></ol>
+                        </div>
+                        <button id="replay" class="round again off" title="Hear the clue again" disabled></button>
+                    </div>
+                </div>
             </div>
-            <pre id="request" class="request" aria-label="The request this clue was made with"></pre>
         </section>
+
+        <div class="play">
+            <!-- between rounds: Start game / Next round. In full here so the page doesn't shift when the game loads -->
+            <button id="go" class="cta" title="Start game" data-look="Start game" disabled><span class="txt">Start game</span><span class="fill" aria-hidden="true"><span class="txt">Start game</span></span><span class="knob" aria-hidden="true"><svg class="icon in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg><svg class="icon out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/></svg></span></button>
+            <div id="hint" class="hint">connecting…</div>
+        </div>
 
         <p id="caption" class="caption"></p>
         <p id="verdict" class="verdict"></p>
 
         <section id="choices" class="places"></section>
 
-        <div class="play">
-            <button id="go" class="round idle" title="Start"></button>
-            <div id="hint" class="hint"></div>
+        <div class="results-scroll">
+            <section id="results" class="panel results" hidden>
+                <div class="result-heading">
+                    <h2 id="result-title"><span id="result-mode"></span><span class="result-sub">Listening results</span></h2>
+                </div>
+                <p id="result-description" class="sub"></p>
+                <div id="result-table"></div>
+            </section>
         </div>
-
-        <section id="recap" class="panel" hidden></section>
-
-        <section id="results" class="panel results"></section>
     </main>
 
     <div id="toast"></div>

@@ -1,47 +1,78 @@
-main { gap: 14px; padding-bottom: 48px; }
+main { gap: 14px; padding-bottom: 48px; transition: opacity .3s; }
+body:not(.loaded) main { opacity: 0; } /* until the server has filled it in: see reveal() in app.js */
 .status .pill b { color: var(--text); font-weight: 600; }
 
 /* the three modes */
-.modes { display: inline-flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); }
+.modes { display: inline-flex; gap: 4px; padding: 4px; border-radius: 99px; }
 .modes button {
-    border: 0; background: none; cursor: pointer; padding: 7px 16px; border-radius: 99px;
-    color: var(--muted); font-weight: 500; transition: color .2s, background .2s;
+    border: 0; background: none; cursor: inherit; padding: 7px 16px; border-radius: 99px;
+    color: #b2b3bf; position: relative; z-index: 1; transition: color .12s;
 }
 .modes button:hover:enabled { color: var(--text); }
-.modes button.on { background: rgba(255, 255, 255, .1); color: var(--text); }
+.modes button.on { color: var(--text); }
+.modes::after {
+    content: ''; position: absolute; top: 4px; bottom: 4px; left: 0; pointer-events: none;
+    width: var(--capsule-width, 0px); transform: translateX(var(--capsule-x, 0px)); border-radius: 99px;
+    transition: transform 150ms cubic-bezier(.2,.8,.2,1), width 150ms ease-out;
+    background: linear-gradient(160deg, #ffffff30, #ffffff12); color: var(--text);
+    box-shadow: inset 0 1px 1px #ffffff4a, 0 1px 4px #0004;
+}
+@media (prefers-reduced-motion: reduce) { .modes::after { transition: none; } }
+.modes button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .modes button:disabled { cursor: default; }
 
-/* the orb and meter, with the request beside them */
-.game { display: flex; align-items: center; justify-content: center; gap: 36px; flex-wrap: wrap; padding: 0 16px; }
+/* the orb, centered, with the meter under it */
+.game { display: flex; justify-content: center; padding: 0 16px; }
 .stage { display: flex; flex-direction: column; align-items: center; }
-#orb { width: min(220px, 56vw, 26vh); height: min(220px, 56vw, 26vh); margin-top: -14px; }
+#orb { width: min(300px, 70vw, 34vh); height: min(300px, 70vw, 34vh); margin-top: -14px; }
 
 /* the meter: one bar per clue. The fill is the dial's gain, the number on top is what a right guess is worth. */
-.meter { position: relative; display: flex; align-items: flex-end; gap: 10px; margin-top: -12px; }
-.step { --c: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--muted); transition: opacity .3s, color .3s; }
-.step .bar { position: relative; width: 40px; height: 40px; border-radius: 9px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); transition: border-color .3s, box-shadow .3s; }
-.step .bar i { position: absolute; inset: auto 0 0 0; height: var(--h); background: var(--c); opacity: .3; transition: opacity .3s; }
-.step b { font-weight: 600; }
-.step.now { color: var(--text); }
-.step.now .bar { border-color: var(--c); box-shadow: 0 0 20px color-mix(in srgb, var(--c) 40%, transparent); }
-.step.now .bar i { opacity: 1; }
-.step.past { opacity: .35; }
-.step.legend { position: absolute; right: 100%; top: 0; bottom: 0; margin-right: 12px; justify-content: space-between; align-items: flex-end; }
-.step.legend b { font-weight: 400; }
-.step.legend .bar { display: none; }
-
-/* the request this clue was made with, dial name hidden */
-.request {
-    margin: 0; width: min(380px, 100%); min-height: 132px; padding: 14px 16px; border-radius: 12px;
-    background: rgba(255, 255, 255, .025); border: 1px solid var(--line);
-    font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word;
+.meter-block { width: min(480px, calc(100vw - 32px)); margin-top: -12px; }
+.meter-guide { margin: 0 0 12px; font: 400 clamp(12px, 3.2vw, 14px)/1.5 "Work Sans", var(--sans); color: #dedee7; text-align: center; white-space: pre-line; letter-spacing: -.015em; }
+.meter {
+    max-width: 350px; margin-inline: auto;
+    display: flex; gap: 6px; align-items: stretch; padding: 7px;
+    border: 1px solid #ffffff19; border-radius: 14px; background: #111118;
 }
-.request b { color: var(--text); font-weight: 600; }
-.request mark { background: color-mix(in srgb, var(--mood) 22%, transparent); color: var(--text); border-radius: 4px; padding: 1px 4px; }
-.request .note { display: block; margin-top: 6px; font-size: 11px; }
+#meter { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); flex: 1; list-style: none; margin: 0; padding: 0; }
+/* the replay button hangs off the meter's right side, so the meter stays centered; hidden (.off) between rounds */
+.meter-row { position: relative; max-width: 350px; margin-inline: auto; }
+#replay { /* the meter's box: same height, edge, fill and corners */
+    position: absolute; left: calc(100% + 28px); top: 0; bottom: 0; width: 64px; height: auto;
+    border: 1px solid #ffffff19; border-radius: 14px; background: #111118; box-shadow: none;
+}
+#replay:hover:enabled { transform: none; background: #1a1a24; border-color: #ffffff30; }
+#replay.off { visibility: hidden; }
+#replay .icon { width: 24px; height: 24px; }
+@media (max-width: 520px) { /* no room beside it: the meter makes room instead */
+    .meter-row { display: flex; align-items: center; gap: 12px; }
+    .meter-row .meter { flex: 1; min-width: 0; }
+    #replay { position: static; flex: none; align-self: stretch; }
+}
+.play[hidden], #go[hidden] { display: none; }
+.meter-labels { display: flex; flex-direction: column; justify-content: space-between; padding: 8px 3px; color: #bbbcc9; font: 600 11px/1.3 var(--sans); letter-spacing: .06em; }
+.step {
+    padding: 6px 4px; display: grid; justify-items: center;
+    border: 1px solid transparent; border-radius: 9px; color: #dedee7;
+    font: 12px/1.25 var(--mono); font-variant-numeric: tabular-nums;
+}
+.step b { font: 600 15px/1.2 var(--sans); }
+.step .bar { position: relative; width: 60%; height: 22px; margin: 5px 0; }
+.step .bar i {
+    position: absolute; inset: auto 0 0; height: var(--h); border-radius: 3px 3px 1px 1px;
+    background: var(--c); opacity: .72;
+}
+.step.now { border-color: var(--c); background: color-mix(in srgb, var(--c) 10%, transparent); }
+.step.now .bar i { opacity: 1; }
+.step.past .bar i { opacity: .35; }
+
 
 .caption { min-height: 3em; font-size: 18px; }
-.verdict { margin: 0; min-height: 1.5em; font-weight: 600; text-align: center; padding: 0 16px; }
+@media (prefers-reduced-motion: no-preference) {
+    .caption-part { animation: caption-in 120ms ease-out; }
+    @keyframes caption-in { from { opacity: 0; } to { opacity: 1; } }
+}
+.verdict { margin: 0; min-height: 1.5em; font: 600 15px/1.45 "Work Sans", var(--sans); letter-spacing: -.015em; text-align: center; padding: 0 16px; } /* Deepgram's Work Sans, like .meter-guide */
 .verdict.good { color: var(--accent); }
 .verdict.bad { color: #ff8a96; }
 
@@ -55,15 +86,51 @@ main { gap: 14px; padding-bottom: 48px; }
 .place .flag { font-size: 19px; line-height: 1; }
 .place:hover:enabled { transform: translateY(-2px); border-color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .07); }
 .place:disabled { cursor: default; opacity: .5; }
+#choices.waiting .place { pointer-events: none; } /* until the clue starts playing: see clue() in app.js */
 .place.wrong { opacity: .28; text-decoration: line-through; }
 .place.answer { opacity: 1; color: #06120c; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 26px rgba(19, 239, 147, .35); }
 .place.answer.missed { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: none; }
+.place.answer:not(.missed) { animation: pop .45s cubic-bezier(.3, 1.6, .5, 1); } /* a springy pop as the confetti fires */
+@keyframes pop { 0% { transform: scale(.92); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+
+/* confetti (confetti.js): a burst point over the page, the pieces fly out from it */
+.confetti { position: fixed; width: 0; height: 0; z-index: 50; pointer-events: none; perspective: 600px; }
+.confetti i { position: absolute; will-change: transform, opacity; }
 
 .play { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 6px; }
+/* before a round, the empty caption and question lines don't hold their space (only then: in a round they keep it, so nothing jumps) */
+main:has(.hint.offer) :is(.caption, .verdict):empty { min-height: 0; }
+.hint.offer { font: 13px/1.5 "Work Sans", var(--sans); letter-spacing: -.015em; white-space: pre-line; margin-top: 8px; } /* like .meter-guide */
 .round.again { background: var(--panel); color: var(--text); border: 1px solid rgba(255, 255, 255, .18); box-shadow: none; }
 .round:disabled { opacity: .35; cursor: default; transform: none; animation: none; }
 
-/* recap and results */
+/* "Start game" / "Next round": a pill whose arrow circle fills it on hover */
+.cta {
+    --knob: 44px; --gap: 6px; --y: calc((100% - var(--knob)) / 2);
+    --ease: cubic-bezier(.785, .135, .15, .86);
+    position: relative; display: inline-flex; align-items: center; height: 56px; overflow: hidden; cursor: pointer;
+    padding: 0 calc(var(--knob) + var(--gap) + 22px) 0 28px; border-radius: 99px;
+    border: 1px solid var(--mood); background: var(--mood); color: #06120c; /* --mood: the orb's color right now */
+    font: 500 16px/1 var(--sans); white-space: nowrap;
+    box-shadow: 0 0 0 8px color-mix(in srgb, var(--mood) 10%, transparent), 0 10px 40px color-mix(in srgb, var(--mood) 25%, transparent);
+    transition: background .6s, border-color .6s, box-shadow .6s;
+}
+.cta .fill {
+    position: absolute; inset: 0; display: flex; align-items: center; padding: inherit;
+    background: #06120c; color: var(--mood); pointer-events: none;
+    clip-path: inset(var(--y) var(--gap) var(--y) calc(100% - var(--gap) - var(--knob)) round 99px);
+    transition: clip-path .45s var(--ease);
+}
+.cta .knob { position: absolute; right: var(--gap); top: 50%; width: var(--knob); height: var(--knob); translate: 0 -50%; overflow: hidden; color: var(--mood); pointer-events: none; }
+.cta .knob .icon { position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; transition: transform .45s var(--ease); }
+.cta .knob .in { transform: translateX(-170%) scale(0); }
+.cta:hover:enabled .fill, .cta:focus-visible .fill { clip-path: inset(0 round 99px); }
+.cta:hover:enabled .knob .in, .cta:focus-visible .knob .in { transform: none; }
+.cta:hover:enabled .knob .out, .cta:focus-visible .knob .out { transform: translateX(170%) scale(0); }
+.cta:disabled { opacity: .35; cursor: default; box-shadow: none; }
+@media (prefers-reduced-motion: reduce) { .cta .fill, .cta .knob .icon { transition: none; } }
+
+/* results and the leaderboard */
 .panel {
     width: min(760px, calc(100% - 32px)); padding: 20px 22px; border-radius: 16px;
     background: rgba(255, 255, 255, .025); border: 1px solid var(--line);
@@ -75,28 +142,220 @@ main { gap: 14px; padding-bottom: 48px; }
 .panel th { text-align: left; font: 11px var(--mono); color: var(--muted); font-weight: 400; padding: 0 10px 8px 0; border-bottom: 1px solid var(--line); }
 .panel td { padding: 8px 10px 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .04); vertical-align: middle; }
 .panel td.num, .panel th.num { text-align: right; font-family: var(--mono); }
-.panel code { font: 12px var(--mono); color: var(--text); }
-.panel .ok { color: var(--accent); }
-.panel .no { color: #ff8a96; }
-.panel tr.reveal td { color: var(--muted); }
-.panel tr.reveal code { color: var(--text); }
 .panel .dim { color: var(--muted); }
 
-.headline { margin: 0 0 16px; font-size: 15px; }
-.headline b { color: var(--accent); font-weight: 600; }
+/* The card grows while the top of its track rises from 85% to 32% of the screen, then stays that size: wide,
+   not full-screen. The track owns the timeline, so the card's own size (another view, another answer, the
+   table opened) never moves it. The track is the last thing on the page: the 68% of the screen below that
+   point for the card, then 6% more under it, so once the card stops you can always scroll on a bit (further
+   if the card is taller) and it doesn't change. Scrolling back up shrinks it. */
+.results-scroll { width: 100%; min-height: 71dvh; padding-bottom: 3dvh; margin-top: 24px; /* room under the answer choices */ view-timeline-name: --results-entry; } /* border-box: 68% + 3% */
+.results-scroll:has(#results[hidden]) { display: none; }
+main:has(#results:not([hidden])) { padding-bottom: 0; }
+.results-scroll .results { margin-inline: auto; }
+@keyframes expand-results {
+    from { width: min(760px, calc(100% - 32px)); min-height: 0; border-radius: 16px; }
+    to { width: min(1120px, calc(100% - 32px)); min-height: 68dvh; border-radius: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .results-scroll .results {
+        animation: expand-results 1s linear both paused;
+        animation-delay: var(--results-delay, 0s);
+    }
+    @supports (animation-timeline: view()) and (animation-range: cover 15dvh cover 68dvh) {
+        .results-scroll .results {
+            animation-duration: auto; animation-play-state: running;
+            animation-timeline: --results-entry; animation-range: cover 15dvh cover 68dvh;
+        }
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .results-scroll .results { width: min(1120px, calc(100% - 32px)); min-height: 68dvh; border-radius: 6px; }
+}
 
-/* chart: share of rounds solved by each clue, with random guessing as a grey tick */
-.chart { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; height: 170px; margin: 8px 0 6px; padding-top: 18px; border-bottom: 1px solid var(--line); }
-.col { position: relative; display: flex; justify-content: center; }
-.col .bar { position: absolute; bottom: 0; width: 24px; height: var(--h); background: var(--accent); border-radius: 4px 4px 0 0; }
-.col .val { position: absolute; bottom: calc(var(--h) + 4px); font: 600 12px var(--mono); color: var(--text); }
-.col .chance { position: absolute; bottom: var(--c); width: 44px; height: 2px; background: #8f9ac2; border-radius: 2px; }
-.col:hover .bar { filter: brightness(1.15); }
-.axis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; text-align: center; font: 11px var(--mono); color: var(--muted); margin-bottom: 4px; }
-.key { display: flex; gap: 18px; justify-content: center; font-size: 12px; color: var(--muted); margin: 10px 0 18px; }
-.key span { display: inline-flex; align-items: center; gap: 7px; }
-.key .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
-.key .ln { width: 16px; height: 2px; border-radius: 2px; background: #8f9ac2; }
+.result-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+#result-table { overflow-x: auto; }
+.results-scroll .results {
+    padding: clamp(16px, 2vw, 32px) clamp(16px, 2vw, 32px) clamp(12px, 1.4vw, 20px); /* the graph's card sits close to the panel's edge */
+    background: radial-gradient(ellipse at 80% 0%, #25283b66, transparent 65%), #101116;
+}
+.results .result-heading h2 { /* the mode on top, 'Listening results' under it in grey: Deepgram's Work Sans */
+    display: grid; gap: 6px; margin: 0; font: 600 clamp(18px, 2vw, 28px)/1.2 "Work Sans", var(--sans); letter-spacing: -.02em;
+}
+.results .result-heading .result-sub { font-size: .72em; font-weight: 400; letter-spacing: -.01em; color: #9a9caa; }
+/* Mistaken for: one answer's graph on a card, shadcn's Card in plain CSS (rounded-lg, border, p-6, a text-lg
+   title over a text-sm muted description), with the answer picked in its header. answer-chart.js draws the
+   graph with TanStack Charts. Green and red checked for red-green colourblindness with the dataviz skill's
+   validator (OKLab ΔE 10.5 deutan); the ✓/✗ and names back them up. */
+.chart-card { margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; background: #0c0e14; box-shadow: 0 1px 2px #0000000d; }
+.chart-card-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 24px; }
+.chart-card-header > div { display: grid; gap: 6px; }
+.chart-card-description { margin: 0; font-size: 14px; line-height: 20px; color: var(--muted); }
+.chart-card-content { position: relative; padding: 0 24px 24px; }
+.chart-card-header > .answer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } /* the picker, then how many rounds */
+.answer-head .chart-card-description { font-size: 16px; line-height: 1.3; } /* as big as the picker's name */
+.answer-pick { /* the card's title: its own chevron, as far from the right edge as the name is from the left */
+    font: 600 16px/1.3 var(--sans); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+    padding: 6px 28px 6px 10px; max-width: 100%; cursor: pointer;
+    field-sizing: content; /* as wide as the picked name, not the longest one */
+    appearance: none; -webkit-appearance: none;
+    background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23c9cad3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center; /* as far in as the name: 10px */
+}
+/* where the browser can (Chromium 135+), the picker and its list are ours: a bigger flag, lined up with the name */
+@supports (appearance: base-select) {
+    .answer-pick, .answer-pick::picker(select) { appearance: base-select; }
+    .answer-pick::picker-icon { display: none; } /* the chevron is the background image above */
+    .answer-pick > button { all: unset; display: contents; }
+    .answer-pick :is(selectedcontent, option) { display: flex; align-items: center; gap: 3px; }
+    .answer-pick .flag { font-size: 22px; line-height: 1; margin-right: 0; } /* the gap above is the only space (not .panel .flag's) */
+    .answer-pick::picker(select) {
+        margin-top: 6px; padding: 6px; max-height: min(60vh, 420px); color: var(--text);
+        background: #14161f; border: 1px solid #ffffff1f; border-radius: 10px; box-shadow: 0 16px 40px #0008;
+    }
+    .answer-pick optgroup { font: 600 11px/1.3 var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); padding-top: 6px; }
+    .answer-pick option {
+        padding: 6px 10px; border-radius: 6px; cursor: pointer;
+        font: 500 15px/1.3 var(--sans); letter-spacing: normal; text-transform: none; color: var(--text);
+    }
+    .answer-pick option:is(:hover, :focus-visible) { background: #ffffff12; outline: none; }
+    .answer-pick option:checked { background: #ffffff1c; }
+    .answer-pick option::checkmark { display: none; }
+}
+.answer-key { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font: 600 11px/1.3 var(--sans); letter-spacing: .06em; color: #bfc2cf; }
+.answer-key span::before { content: ''; display: inline-block; width: 16px; border-top: 2px solid var(--k); vertical-align: middle; margin-right: 7px; }
+.answer-key .right { --k: #10b981; }
+.answer-key .wrong { --k: #dc3c3d; }
+.answer-plot {
+    min-height: 300px; touch-action: pan-y; /* answer-chart.js's HEIGHT, kept while no graph is drawn */
+    /* TanStack's tooltip, the way the component sets it: the page's font, no shadow */
+    --ts-chart-tooltip-background: #1b1d27; --ts-chart-tooltip-color: var(--text); --ts-chart-tooltip-border: 1px solid #ffffff1f;
+    --ts-chart-tooltip-border-radius: 8px; --ts-chart-tooltip-padding: 8px 10px; --ts-chart-tooltip-shadow: none;
+    --ts-chart-tooltip-font: 500 12px/1.5 var(--sans);
+}
+.answer-plot svg:focus-visible { outline: 2px solid var(--text); outline-offset: 4px; border-radius: 6px; }
+.answer-tooltip .ts-chart-tooltip__title { color: var(--muted); }
+.answer-none { display: none; position: absolute; inset: 0; place-items: center; margin: 0; padding: 0 24px 24px; color: var(--muted); font-size: 14px; text-align: center; }
+.chart-card.unplayed .answer-none { display: grid; }
+.chart-card.unplayed :is(.answer-key, .answer-plot) { visibility: hidden; }
+
 .empty { margin: 0; color: var(--muted); }
 .panel .flag { margin-right: 7px; }
-.places .waiting { margin: 0; padding: 12px 0; color: var(--muted); font-size: 13px; text-align: center; }
+
+/* leaderboard: a button in the header, and the table dropping down under it */
+.leader { position: relative; }
+#modes, #board-toggle, #sign-out {
+    position: relative; isolation: isolate; overflow: hidden; touch-action: none; user-select: none;
+    cursor: grab; color: var(--text);
+    background: linear-gradient(145deg, #ffffff26, #ffffff09 48%, #ffffff12);
+    border: 1px solid #ffffff36;
+    box-shadow: inset 0 1px 1px #ffffff63, inset 0 -1px 2px #ffffff1c,
+        0 2px 6px #0004, 0 10px 26px -10px #0008;
+    -webkit-backdrop-filter: blur(2px) saturate(1.65);
+    backdrop-filter: blur(2px) saturate(1.65);
+}
+.modes button, #board-toggle, #sign-out { font: 500 15px/1.45 var(--sans); }
+#modes.has-lens { backdrop-filter: url(#mode-lens) blur(.45px) saturate(1.65); }
+#board-toggle.has-lens {
+    backdrop-filter: url(#board-lens) blur(.45px) saturate(1.65);
+}
+#sign-out.has-lens { backdrop-filter: url(#sign-out-lens) blur(.45px) saturate(1.65); }
+#modes::before, #board-toggle::before, #sign-out::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at var(--spot-x, 30%) var(--spot-y, 10%), #ffffff65, transparent 70%);
+    opacity: .25; transition: opacity .18s;
+}
+#modes:hover::before, #board-toggle:hover::before, #sign-out:hover::before, #board-toggle[aria-expanded="true"]::before { opacity: .6; }
+#modes:active, #board-toggle:active, #sign-out:active { cursor: grabbing; }
+#modes:active::before, #board-toggle:active::before, #sign-out:active::before { opacity: 1; }
+#board-toggle:focus-visible, #sign-out:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+
+/* the harder level: the same glass as the modes, tinted red, over them. Lit up while it's the mode. */
+#harder {
+    position: relative; isolation: isolate; overflow: hidden; touch-action: none; user-select: none;
+    cursor: grab; color: var(--text); padding: 7px 18px; border-radius: 99px; font: 600 15px/1.45 var(--sans);
+    background: linear-gradient(145deg, #ff4d5e57, #ff4d5e1a 48%, #ff4d5e33);
+    border: 1px solid #ff7b8a7a;
+    box-shadow: inset 0 1px 1px #ffffff63, inset 0 -1px 2px #ffffff1c, 0 2px 6px #0004, 0 10px 26px -10px #0008;
+    -webkit-backdrop-filter: blur(2px) saturate(1.65);
+    backdrop-filter: blur(2px) saturate(1.65);
+    transition: background .2s, box-shadow .2s;
+}
+#harder.has-lens { backdrop-filter: url(#harder-lens) blur(.45px) saturate(1.65); }
+#harder::before {
+    content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at var(--spot-x, 30%) var(--spot-y, 10%), #ffffff65, transparent 70%);
+    opacity: .25; transition: opacity .18s;
+}
+#harder:hover::before { opacity: .6; }
+#harder:active { cursor: grabbing; }
+#harder:active::before { opacity: 1; }
+#harder.on {
+    background: linear-gradient(145deg, #ff4d5ea6, #ff4d5e4d 48%, #ff4d5e80); border-color: #ff9aa5;
+    box-shadow: inset 0 1px 1px #ffffff63, inset 0 -1px 2px #ffffff1c, 0 0 0 4px #ff4d5e26, 0 8px 30px -6px #ff4d5e99;
+}
+#harder:disabled { cursor: default; opacity: .6; }
+#harder:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+#harder[hidden] { display: none; }
+.modes:not(:has(button.on))::after { opacity: 0; } /* the harder level is on: no mode is picked */
+
+/* the harder level's names: a box for each kind, one pick in each per clue */
+.places.harder {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start;
+    width: min(1180px, calc(100% - 24px));
+}
+.kind {
+    display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 10px 14px;
+    border: 1px solid var(--line); border-radius: 16px; background: var(--panel); transition: border-color .2s, opacity .2s;
+}
+.kind h3 { margin: 0; font: 600 12px/1.4 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.kind.named { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.kind.named h3 { color: var(--accent); }
+.kind.named h3::after { content: ' ✓'; }
+.kind.picked h3::after { content: ' · next clue'; }
+.kind-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.kind .place { padding: 7px 12px 7px 9px; font-size: 14px; }
+.kind .place .flag { font-size: 17px; }
+@media (max-width: 900px) { .places.harder { grid-template-columns: 1fr; } }
+/* the leaderboard: the stats pills' box and lettering, white, numbers lined up */
+.board {
+    position: absolute; top: calc(100% + 10px); right: 0; z-index: 40;
+    width: min(440px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow-y: auto;
+    padding: 16px 18px 10px; border: 1px solid #ffffff19; border-radius: 14px; background: #111118;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, .5); font: 500 15px/1.45 var(--sans); color: var(--text); text-align: left;
+}
+.board h2 { margin: 0 0 12px; font: 600 15px/1.45 var(--sans); color: var(--text); }
+.board h2:only-child { margin: 0 0 6px; }
+.board table { font-size: 14px; font-variant-numeric: tabular-nums; }
+.board th { font: 500 12px/1.45 var(--sans); color: #b2b3bf; padding: 0 10px 8px 0; border-bottom: 1px solid #ffffff19; }
+.board td { padding: 9px 10px 9px 0; border-bottom: 1px solid #ffffff0d; color: var(--text); }
+.board tr:last-child td { border-bottom: 0; }
+.board td.num, .board th.num { font-family: var(--sans); padding-right: 0; padding-left: 10px; }
+.board .rank { width: 28px; color: #b2b3bf; }
+.board .player { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 0; width: 100%; }
+.board .you { margin-left: 6px; font-size: 12px; color: #b2b3bf; }
+
+/* round, score and the LLM: a column under the leaderboard button, lettered like it.
+   It hangs below the header so the page doesn't move; the leaderboard drops down over it. */
+.stats { position: absolute; top: calc(100% + 10px); right: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.stats .pill {
+    align-items: baseline; gap: 8px; padding: 7px 12px; white-space: nowrap;
+    border: 1px solid #ffffff19; border-radius: 14px; background: #111118;
+}
+.stats .pill span, .stats .pill b { color: var(--text); font: 500 15px/1.45 var(--sans); } /* the leaderboard button's lettering */
+.stats .pill b { font-variant-numeric: tabular-nums; }
+/* on a phone there's no room beside the game: stack it in the header instead */
+@media (max-width: 760px) {
+    header { align-items: flex-start; }
+    .stats { position: static; margin-top: 10px; }
+    .leader { flex-direction: column; align-items: stretch; }
+}
+
+.board tr.me td { font-weight: 600; }
+.board tr.me td:first-child { color: var(--text); }
+.board tr.gap td { color: #b2b3bf; text-align: center; padding: 2px 0; }
+
+/* signed out: just the orb and "Sign in with Google" (sign-in.js) */
+.sign-in { display: flex; flex-direction: column; align-items: center; gap: 4px; order: 1; }
+.sign-in[hidden], body.signed-out :is(.leader, main > :not(.game, .sign-in), .game .meter-block) { display: none; }
+#sign-out { cursor: grab; } /* the leaderboard button's liquid glass, left of it (glass-drag.js) */
+#sign-out[hidden] { display: none; }

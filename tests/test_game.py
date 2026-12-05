@@ -9,6 +9,7 @@ from apps.accent_game import game as game_module
 from apps.accent_game.game import AccentGame
 from apps.accent_game.models import LEFT, NAMED
 from apps.accent_game.settings import CHOICES, SHARES
+from kit.auth import User
 
 ACCENTS = [f"accent_{place}" for place in ("australia", "england", "hongkong", "india", "ireland", "malaysia",
                                            "newzealand", "philippines", "scotland", "singapore", "southafrica",
@@ -46,7 +47,7 @@ class Steering:
         self.ranges |= {name: {"group": "emotion", "max": 1.0, "suggested": 1.0}
                         for name in ("amazed", "excited", "playful_chill", "confident", "sad")}
         self.ranges |= {"cowboy": {"group": "character", "max": 1.5, "suggested": 1.0},
-                        "phone": {"group": "character", "max": 0.5, "suggested": 0.5}}
+                        "pirate": {"group": "character", "max": 0.5, "suggested": 0.5}}
         self.dials = {name: entry["group"] for name, entry in self.ranges.items()}
 
     def emotions(self):
@@ -94,14 +95,15 @@ def llm_that_writes(*replies):
 @pytest.fixture
 def open_game(monkeypatch, memory_store):
     """Open the game as a page would: `await open_game()` gives (game, page). Every game opened in one test
-    shares one store, as reconnects do. `llm=` sets what the LLM writes; `plays=False` means no audio arrives."""
+    shares one store, as reconnects do. `llm=` sets what the LLM writes; `plays=False` means no audio arrives;
+    `user=` is who signed in (None: nobody, so the page's browser ID is the player)."""
 
-    async def open_(page=None, llm=(LINES,), plays=True):
+    async def open_(page=None, llm=(LINES,), plays=True, user=None):
         client, _calls = llm_that_writes(*llm)
         monkeypatch.setattr(game_module.llm, "client", lambda: client)
         monkeypatch.setattr(game_module.llm, "model", lambda: "pretend-model")
         page = page or Page()
-        game = AccentGame(page, Steering())
+        game = AccentGame(page, Steering(), user)
         game.speaker = Speaker(game, plays)
         await game.start()
         return game, page
@@ -116,14 +118,20 @@ async def play(game, message):
         await game.task
 
 
+async def test_a_signed_in_player_plays_as_their_account_and_keeps_their_name(open_game, memory_store):
+    game, _page = await open_game(user=User("neon-user-1", "Ann Lee"))
+    assert game.player == "neon-user-1"  # not the browser's ID
+    assert (await memory_store.load("neon-user-1")).name == "Ann Lee"
+
+
 async def test_opening_the_page_describes_the_modes_from_the_service(open_game):
     game, page = await open_game()
     ready = page.last("ready")
     modes = {m["id"]: m for m in ready["modes"]}
-    assert list(modes) == ["accent", "emotion", "character"]
+    assert list(modes) == ["accent", "emotion", "character", "harder"]  # the harder level: all three at once
     assert len(modes["accent"]["dials"]) == 13 and modes["accent"]["offered"] == CHOICES
     assert modes["accent"]["uniform"] and modes["accent"]["top"] == 1.0
-    assert not modes["character"]["uniform"] and modes["character"]["offered"] == 2  # phone tops out at 0.5
+    assert not modes["character"]["uniform"] and modes["character"]["offered"] == 2  # pirate tops out at 0.5
     assert page.last("resume") == {"type": "resume", "round": 0, "score": 0}
     assert page.last("findings")["rounds"] == 0
     await game.close()
@@ -253,7 +261,7 @@ async def test_switching_mode_drops_the_round_in_progress(open_game):
     assert page.count("result") == 0
     await play(game, {"type": "start"})
     clue = page.last("clue")
-    assert clue["gain"] is None and sorted(clue["choices"]) == ["cowboy", "phone"]  # mixed ranges: the gain would give it away
+    assert clue["gain"] is None and sorted(clue["choices"]) == ["cowboy", "pirate"]  # mixed ranges: the gain would give it away
     await game.close()
 
 
@@ -264,15 +272,15 @@ async def test_a_round_is_saved_with_the_dials_range_and_every_clue(open_game, m
     game, page = await open_game()
     await play(game, {"type": "mode", "mode": "character"})
     await play(game, {"type": "start"})
-    secret, other = game.secret, next(d for d in ("cowboy", "phone") if d != game.secret)
+    secret, other = game.secret, next(d for d in ("cowboy", "pirate") if d != game.secret)
     await play(game, {"type": "replay"})
     await play(game, {"type": "guess", "dial": other})
     await play(game, {"type": "guess", "dial": secret})
     await game.close()
     [saved] = await memory_store.finished("character")
     assert (saved.dial, saved.outcome, saved.player_id) == (secret, NAMED, game.player)
-    assert (saved.suggested_gain, saved.max_gain) == {"cowboy": (1.0, 1.5), "phone": (0.5, 0.5)}[secret]
-    assert sorted(saved.options) == ["cowboy", "phone"] and len(saved.lines) == len(SHARES)
+    assert (saved.suggested_gain, saved.max_gain) == {"cowboy": (1.0, 1.5), "pirate": (0.5, 0.5)}[secret]
+    assert sorted(saved.options) == ["cowboy", "pirate"] and len(saved.lines) == len(SHARES)
     top = saved.suggested_gain
     assert [(c.level, c.gain, c.heard, c.replays, c.guess, c.correct) for c in saved.clues] == [
         (0, round(top * 0.2, 3), True, 1, other, False), (1, round(top * 0.4, 3), True, 0, secret, True)]
@@ -300,19 +308,33 @@ async def test_the_score_is_worked_out_from_rounds_so_a_failed_load_cant_wipe_it
     assert new_page.last("resume") == {"type": "resume", "round": 2, "score": 10}
 
 
-async def test_a_clue_that_never_played_isnt_counted_even_after_a_reconnect(open_game, memory_store):
-    game, _page = await open_game(plays=False)  # the audio fails
+async def test_no_guess_is_taken_before_the_clue_has_played_even_after_a_reconnect(open_game, memory_store):
+    game, page = await open_game(plays=False)  # the audio fails
     await play(game, {"type": "start"})
     secret = game.secret
+    await play(game, {"type": "guess", "dial": secret})
+    assert page.last("unheard") and page.count("result") == 0
     await game.close()
 
     again, new_page = await open_game(page=Page(), plays=False)
     assert again.heard is False
     await play(again, {"type": "guess", "dial": secret})
+    assert new_page.count("result") == 0 and again.guessing  # still waiting for the clue to play
+    again.speaker.plays = True
+    await play(again, {"type": "replay"})
+    await play(again, {"type": "guess", "dial": secret})
+    assert new_page.last("result")["correct"]
     await again.close()
     [saved] = await memory_store.finished("accent")
-    assert saved.clues[0].heard is False
-    assert new_page.last("findings")["rounds"] == 0
+    assert saved.clues[0].heard is True
+
+
+async def test_a_clue_whose_voice_fails_tells_the_page_instead_of_showing_the_error(open_game):
+    game, page = await open_game(plays=False)
+    await play(game, {"type": "start"})
+    await game.send_json({"type": "error", "message": "TTS failed: steering 502: engine error"})  # as the speaker sends it
+    assert page.events[-1] == {"type": "clue_failed"}
+    await game.close()
 
 
 async def test_a_replay_doesnt_unhear_a_clue(open_game, memory_store):
@@ -342,11 +364,29 @@ async def test_the_game_plays_on_when_saving_fails(open_game, memory_store, monk
     async def down(*_args, **_kwargs):
         raise ConnectionError("the database is down")
 
-    for name in ("start_round", "guessed", "heard", "replayed", "leave", "finished", "set_mode"):
+    for name in ("start_round", "guessed", "heard", "replayed", "leave", "finished", "set_mode", "leaderboard"):
         monkeypatch.setattr(memory_store, name, down)
     game, page = await open_game()
     await play(game, {"type": "start"})
     await play(game, {"type": "replay"})
     await play(game, {"type": "guess", "dial": game.secret})
     assert page.last("result")["correct"] and page.last("result")["score"] == 5
+    await game.close()
+
+
+async def test_the_leaderboard_is_sent_on_opening_and_after_each_round(open_game):
+    game, page = await open_game()
+    assert page.last("leaderboard") == {"type": "leaderboard", "players": []}
+    await play(game, {"type": "start"})
+    await play(game, {"type": "guess", "dial": game.secret})
+    assert page.last("leaderboard")["players"] == [
+        {"rank": 1, "name": "Player AAAA", "points": 5, "rounds": 1, "per_round": 5.0, "me": True}]
+    await game.close()
+
+
+async def test_a_sentence_reaches_the_page_whole_as_it_starts_playing(open_game):
+    game, page = await open_game()
+    await game.send_json({"type": "speak", "text": "I'm from India."})
+    assert page.last("speak")["text"] == "I'm from India."
+    assert page.count("caption_delta") == 0
     await game.close()

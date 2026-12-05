@@ -29,7 +29,8 @@ class Settings:
     llm_model: str  # LLM_MODEL: another model from the LLM provider. "" means its default.
     steer_url: str  # STEER_URL, STEER_TOKEN: the steering service. "" means plain voices.
     steer_token: str
-    database_url: str  # DATABASE_URL: Postgres. "" means things are kept in memory and runs/.
+    database_url: str  # DATABASE_URL: Postgres. "" means things are kept in memory (gone when the server stops).
+    neon_auth_url: str  # NEON_AUTH_BASE_URL: Neon Auth, for apps that ask you to sign in. "" means nobody signs in.
     host: str  # HOST: where the server listens on your machine
     port: int | None  # PORT: None means each app's own port
 
@@ -56,6 +57,7 @@ def settings() -> Settings:
         steer_url=env("STEER_URL", ""),
         steer_token=env("STEER_TOKEN", ""),
         database_url=env("DATABASE_URL", ""),
+        neon_auth_url=env("NEON_AUTH_BASE_URL", ""),
         host=env("HOST", "127.0.0.1"),
         port=int(env("PORT")) if env("PORT") else None,
     )

@@ -107,11 +107,15 @@ export class Ribbon {
 }
 
 // The two pills top right: is steering on, and which LLM.
+// A page leaves out a pill it doesn't need (the game has no steering pill: it can't run without steering).
 export function showStatus({ steering, llm, note }) {
-    $('#steer-dot').className = `dot ${steering ? 'on' : 'warn'}`
-    $('#steer-label').textContent = steering ? 'steering on' : 'steering off'
-    $('#steer-label').parentElement.title = steering ? 'Steering: emotions change how the voice sounds' : `Plain voices: ${note || 'steering is off'}`
-    $('#llm').textContent = llm
+    const dot = $('#steer-dot'), label = $('#steer-label')
+    if (dot) dot.className = `dot ${steering ? 'on' : 'warn'}`
+    if (label) {
+        label.textContent = steering ? 'steering on' : 'steering off'
+        label.parentElement.title = steering ? 'Steering: emotions change how the voice sounds' : `Plain voices: ${note || 'steering is off'}`
+    }
+    if ($('#llm')) $('#llm').textContent = llm
 }
 
 fetch(`/${location.pathname.split('/')[1]}/status`).then((r) => r.json()).then(showStatus).catch(() => {})

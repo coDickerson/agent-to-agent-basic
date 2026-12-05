@@ -2,6 +2,9 @@
 
     python -m apps.accent_game     then open http://localhost:7862
 
+With NEON_AUTH_BASE_URL set you sign in with Google before you play (kit/auth.py), so your score and rounds
+follow your account to any browser. Without it, your browser keeps an ID that stands for you.
+
     a secret dial ──► clue 1 at 20% of its top gain ──► you guess ──► right: 5 points
                       clue 2 at 40%                 ──► you guess ──► right: 4 points
                       ...
@@ -14,6 +17,9 @@ choose from 12 names: the secret and 11 others of its kind, also picked at rando
 is its suggested gain from GET /dials (1.0 for most, 0.5 for phone and underwater), so every dial
 climbs its own range.
 
+The harder level (the red button over the modes) puts an accent, an emotion and a character on one voice at
+once, and you name one of each. Each kind is played, saved and scored as a round of its own (harder.py).
+
 The voice and the kind of sentence stay the same; only the gain changes. The LLM writes flat,
 everyday lines and is never told the dial, so the words can't give it away: you have to hear it.
 
@@ -24,6 +30,7 @@ was after a reconnect, on any server. Without it they're kept in memory, as long
 
     settings.py   make it yours: clue strengths, voices, modes, topics, the LLM's prompt, the voice's lines
     game.py       the rounds: pick a dial, give clues, take guesses, pick up after a reconnect
+    harder.py     the harder level: an accent, an emotion and a character at once, each scored as its own round
     dials.py      what each dial is called
     models.py     the database tables: players, rounds, clues
     store.py      saving and loading: Postgres, or memory
@@ -36,5 +43,7 @@ from pathlib import Path
 from kit.app import App
 
 from .game import AccentGame
+from .store import open_store
 
-APP = App(page="accent-game", session=AccentGame, web=Path(__file__).parent / "web", port=7862)
+APP = App(page="accent-game", session=AccentGame, web=Path(__file__).parent / "web", port=7862, warm=open_store,
+          sign_in=True)

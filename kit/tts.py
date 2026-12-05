@@ -26,8 +26,7 @@ log = logging.getLogger("kit")
 
 SAMPLE_RATE = 24000  # PCM16 mono
 BUFFER_BYTES = 36000  # 0.75 s: hold back this much before the first chunk, so steering never stutters
-RETRY_WAITS = (0.5, 1.5, 4.0)  # before each retry of a 429 (too fast) or 503 (busy)
-HICCUP_WAIT = 0.3  # before the one retry of a 502 (the service hiccuped)
+RETRY_WAITS = (0.5, 1.5, 4.0)  # before each retry of a 429 (too fast), 502 (an engine error) or 503 (busy)
 PLAIN_URL = "https://api.deepgram.com/v2/speak"
 TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=5, sock_read=30)
 
@@ -56,12 +55,19 @@ class Tts:
         if not (self.steer_url and self.steer_token):
             self.note = "STEER_URL and STEER_TOKEN aren't set"
             return
-        try:
-            self.ranges = {d["name"]: d for d in (await self._get("/dials"))["dials"]}
-            self.dials = {name: d.get("group", "") for name, d in self.ranges.items()}
-            self.steering = True
-        except Exception as e:
-            self.note = str(e) or type(e).__name__
+        for attempt in range(2):  # a cold start can time out once: try again before giving up
+            try:
+                self.ranges = {d["name"]: d for d in (await self._get("/dials"))["dials"]}
+                self.dials = {name: d.get("group", "") for name, d in self.ranges.items()}
+                self.steering, self.note = True, ""
+                return
+            except Exception as e:
+                self.note = str(e) or type(e).__name__
+
+    @property
+    def can_retry(self) -> bool:
+        """Steering is set up but its dials didn't load (the service was slow or down): worth trying again."""
+        return not self.steering and bool(self.steer_url and self.steer_token)
 
     def emotions(self) -> list[str]:
         """The emotion dials (angry, whisper, ...). Without steering, a short list so tagging still works."""
@@ -97,7 +103,7 @@ class Tts:
     async def _steer(self, voice: str, text: str, dials: dict[str, float]) -> AsyncIterator[bytes]:
         body = {"voice": voice, "text": text[:600], "dials": dials, "context_id": self._contexts.get(voice)}
         headers = {"Authorization": f"Bearer {self.steer_token}"}
-        waits, hiccup = list(RETRY_WAITS), True
+        waits = list(RETRY_WAITS)
         while True:
             async with self._session().post(f"{self.steer_url}/speak", json=body, headers=headers) as resp:
                 if resp.status == 200:
@@ -107,9 +113,7 @@ class Tts:
                         yield chunk
                     return
                 error = f"steering {resp.status}: {(await resp.text())[:200]}"
-            if resp.status == 502 and hiccup:  # the service hiccuped: one retry
-                hiccup, wait = False, HICCUP_WAIT
-            elif resp.status in (429, 503) and waits:
+            if resp.status in (429, 502, 503) and waits:
                 wait = waits.pop(0)
             else:
                 raise RuntimeError(error)

@@ -9,18 +9,26 @@
 // Vercel, after 5 minutes at most), so it reopens with growing, jittered waits ('reconnecting', then
 // 'reconnected'), and gives up ('close') after RETRIES tries. renew() swaps in a fresh connection on
 // purpose, at a quiet moment, before the host cuts the old one. age() is how long this one has been open.
+//
+// One tab plays at a time: the server keeps one connection per player and closes the older one. So a tab
+// in the background never connects: it waits until you look at it. And a tab that another one took over
+// ('replaced') takes the game back once you come back to it (look at it, or click it).
+//
+// For an app you sign in to, pass connect({ token }): an async function that returns a fresh sign-in
+// token. Every connection (and reconnection) asks it for one, so a token that ran out is never reused.
 
 const MIC_RATE = 16000
 const VOICE_RATE = 24000
 const JITTER = 0.06 // start audio this far in the future after a gap, so network jitter doesn't click
 const RETRIES = 10 // reconnect tries before giving up: about 2 minutes
-const FINAL = new Set([4000, 4001]) // closes that reconnecting won't fix: another tab took over, the server lacks keys
+const REPLACED = 4000 // another tab took over: this one takes the game back when you come back to it
+const FINAL = new Set([4001, 4003]) // closes that reconnecting won't fix: the server lacks keys, sign in
 
 let ctx, socket, mic, voiceGain, voiceMeter, micMeter
 let nextTime = 0
-let keepUp = false, tries = 0, openedAt = 0, retryTimer = null
+let keepUp = false, tries = 0, openedAt = 0, retryTimer = null, getToken = null, replaced = false
 const playing = new Set()
-const handlers = { event: [], close: [], reconnecting: [], reconnected: [] }
+const handlers = { event: [], close: [], reconnecting: [], reconnected: [], replaced: [] }
 // This page's folder (/voice-agent/...): the server has one /ws per page.
 export const page = location.pathname.split('/')[1]
 // Who's playing: one ID per browser, kept across visits, so the server can find your game again.
@@ -49,8 +57,9 @@ class MicToPcm extends AudioWorkletProcessor {
 }
 registerProcessor('mic-to-pcm', MicToPcm)`
 
-export async function connect({ withMic = true, reconnect = false } = {}) {
+export async function connect({ withMic = true, reconnect = false, token = null } = {}) {
     keepUp = reconnect
+    getToken = token
     ctx = new AudioContext()
     voiceGain = ctx.createGain()
     voiceMeter = meter(voiceGain)
@@ -70,13 +79,37 @@ export async function connect({ withMic = true, reconnect = false } = {}) {
         mic = { stream, worklet }
     }
     ctx.resume().catch(() => {}) // browsers only allow sound after a click: call resume() from one
-    await open()
+    // With reconnect on, a server that's down when the page loads (say, restarting) is retried like a dropped one.
+    await whenSeen()
+    await open().catch((e) => { if (!keepUp) throw e; retry() })
 }
 
+// Resolves at once if you can see this tab, else once you can.
+const whenSeen = () => new Promise((resolve) => {
+    if (!document.hidden) return resolve()
+    document.addEventListener('visibilitychange', function seen() {
+        if (document.hidden) return
+        document.removeEventListener('visibilitychange', seen)
+        resolve()
+    })
+})
+
+// You came back to a tab another one took over: it takes the game back.
+function takeBack() {
+    if (!replaced || !keepUp || document.hidden) return
+    replaced = false
+    emit('reconnecting')
+    open().then(() => emit('reconnected'), retry)
+}
+document.addEventListener('visibilitychange', takeBack)
+addEventListener('focus', takeBack)
+addEventListener('pointerdown', takeBack)
+
 // One WebSocket. Resolves once it's open (and is then the live one), rejects if it never opens.
-function open() {
+async function open() {
+    const signedIn = getToken ? `&token=${encodeURIComponent((await getToken()) ?? '')}` : ''
     return new Promise((resolve, reject) => {
-        const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/${page}/ws?player=${player}`)
+        const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/${page}/ws?player=${player}${signedIn}`)
         ws.binaryType = 'arraybuffer'
         ws.onopen = () => { socket = ws; openedAt = Date.now(); tries = 0; resolve(ws) }
         ws.onerror = () => reject(new Error("Couldn't reach the server. Is it running?"))
@@ -91,7 +124,8 @@ function open() {
             if (ws !== socket) return // an old connection we already let go of
             socket = null
             stopAudio()
-            if (keepUp && !FINAL.has(e.code)) retry()
+            if (keepUp && e.code === REPLACED) { replaced = true; emit('replaced') }
+            else if (keepUp && !FINAL.has(e.code)) retry()
             else emit('close', e.reason)
         }
     })
@@ -101,12 +135,16 @@ function retry() {
     if (tries >= RETRIES) return emit('close', "Can't reach the server. Reload the page to try again.")
     emit('reconnecting')
     const wait = Math.min(30000, 500 * 2 ** tries++) * (0.5 + Math.random() / 2) // 0.25-0.5 s, 0.5-1 s, ... up to 30 s
-    retryTimer = setTimeout(() => open().then(() => emit('reconnected'), retry), wait)
+    // A tab in the background waits until you look at it: else it would take the game from the tab you're in.
+    retryTimer = setTimeout(async () => {
+        await whenSeen()
+        if (keepUp && !socket) open().then(() => emit('reconnected'), retry)
+    }, wait)
 }
 
 // A fresh connection now, on purpose: call it at a quiet moment, before the host cuts this one.
 export function renew() {
-    if (!socket || !keepUp) return
+    if (!socket || !keepUp || document.hidden) return // a tab in the background doesn't connect
     const old = socket
     socket = null
     old.close(1000, 'renewing')

@@ -1,6 +1,6 @@
 """What a store must do, whichever kind it is. Every test here runs on memory and on Postgres."""
 
-from apps.accent_game.models import LEFT, MISSED, NAMED
+from apps.accent_game.models import LEFT, MIGRATIONS, MISSED, NAMED
 
 LINES = [f"line {n}" for n in range(1, 6)]
 OPTIONS = ["accent_a", "accent_b", "accent_c"]
@@ -142,4 +142,77 @@ async def test_migrating_twice_changes_nothing(postgres_store):
     async with postgres_store.pool.connection() as conn:
         versions = await (await conn.execute("select version from schema_version")).fetchall()
         left = await (await conn.execute("select count(*) as n from rounds where outcome = %s", (LEFT,))).fetchone()
-    assert [v["version"] for v in versions] == [1] and left["n"] == 0
+    assert [v["version"] for v in versions] == list(range(1, len(MIGRATIONS) + 1)) and left["n"] == 0
+
+
+
+async def finish(store, player, level=None):
+    """One round for this player: the dial named on clue `level` (0 is worth 5 points), or missed if None."""
+    round_id = await start(store, player)
+    for missed in range(4 if level is None else level):
+        await miss(store, round_id, missed)
+    if level is None:
+        await store.guessed(round_id, 4, guess="accent_b", correct=False, heard=True, outcome=MISSED)
+    else:
+        await store.guessed(round_id, level, guess="accent_a", correct=True, heard=True, outcome=NAMED)
+
+
+def lines(board):
+    return [(s.rank, s.name, s.points, s.rounds, s.me) for s in board]
+
+
+async def test_a_nickname_is_kept_and_belongs_to_one_player_whatever_the_case(store):
+    assert await store.set_nickname("p1", "Sam")
+    assert (await store.load("p1")).nickname == "Sam"
+    assert not await store.set_nickname("p2", "sAM")
+    assert (await store.load("p2")).nickname is None
+    assert await store.set_nickname("p1", "SAM")  # you can change the case of your own
+    assert await store.set_nickname("p1", "Samuel") and await store.set_nickname("p2", "Sam")  # a name let go is free
+
+
+async def test_the_name_on_a_google_account_is_kept_and_shown_on_the_leaderboard(store):
+    await store.set_name("p1", "Ann Lee")
+    await store.set_name("p1", "Ann Marie Lee")  # signed in again, after changing it on Google
+    assert (await store.load("p1")).name == "Ann Marie Lee"
+    await finish(store, "p1", level=0)
+    assert lines(await store.leaderboard("p1")) == [(1, "Ann L.", 5, 1, True)]
+
+
+async def test_the_leaderboard_ranks_by_points_and_on_a_tie_whoever_got_there_first(store):
+    for player, name in (("p1", "Ann"), ("p2", "Bob"), ("p3", "Cy"), ("p4", "Di")):
+        await store.set_nickname(player, name)
+    await finish(store, "p2", level=2)  # Bob: 3 points
+    await finish(store, "p1", level=2)  # Ann: 3 points, after Bob
+    await finish(store, "p3", level=0)  # Cy: 5 points
+    await finish(store, "p4")  # Di: missed, 0 points, but played
+    assert lines(await store.leaderboard("p1")) == [
+        (1, "Cy", 5, 1, False), (2, "Bob", 3, 1, False), (3, "Ann", 3, 1, True), (4, "Di", 0, 1, False)]
+
+
+async def test_the_leaderboard_counts_finished_rounds_only(store):
+    await store.set_nickname("p1", "Ann")
+    await finish(store, "p1", level=0)
+    await finish(store, "p1")
+    await start(store, "p1")  # left part-way: not a round played
+    await start(store, "p1")
+    await finish(store, "p2", level=1)  # no nickname: shown by their ID
+    await store.set_nickname("p3", "Cy")  # never finished a round
+    await store.set_mode("p4", "accent")
+    assert lines(await store.leaderboard("p3")) == [(1, "Ann", 5, 2, False), (2, "Player P2", 4, 1, False)]
+
+
+async def test_the_leaderboard_is_the_top_few_and_you_further_down(store):
+    for n, level in ((1, 0), (2, 1), (3, 2), (4, 3), (5, None)):  # 5, 4, 3, 2 and 0 points
+        await store.set_nickname(f"p{n}", f"Player {n}")
+        await finish(store, f"p{n}", level)
+    assert lines(await store.leaderboard("p5", top=3)) == [
+        (1, "Player 1", 5, 1, False), (2, "Player 2", 4, 1, False), (3, "Player 3", 3, 1, False),
+        (5, "Player 5", 0, 1, True)]
+    assert [s.rank for s in await store.leaderboard("p2", top=3)] == [1, 2, 3]  # in the top few: listed once
+
+
+async def test_made_up_demo_players_count_in_the_results_but_never_on_the_leaderboard(store):
+    await finish(store, "seed-1", level=0)
+    await finish(store, "p1", level=2)
+    assert lines(await store.leaderboard("p1")) == [(1, "Player P1", 3, 1, True)]
+    assert len(await store.finished("accent")) == 2
