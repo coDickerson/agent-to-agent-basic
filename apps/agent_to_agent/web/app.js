@@ -1,4 +1,4 @@
-// The agent-to-agent page: two orbs, one per agent. Events from the server (agent_to_agent.py,
+// The agent-to-agent page: two orbs, one per agent. Events from the server (apps/agent_to_agent/agents.py,
 // kit/speaker.py) light up the agent who is thinking or talking, its mood, and the pipeline.
 
 import * as audio from '../shared/audio.js'

@@ -1,6 +1,6 @@
 """Two voice agents talk to each other. You pick the topic, and can shout directions mid-scene.
 
-    python agent_to_agent.py       then open http://localhost:7861
+    python -m apps.agent_to_agent  then open http://localhost:7861
 
     ┌──► Maya: LLM writes a turn, tags each sentence ──► steering TTS ──┐
     └─── Theo: LLM reads it, writes a reply          ◄── you hear it ◄──┘
@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 
 from kit import llm
-from kit.app import Session, serve
+from kit.app import Session
 
 
 @dataclass
@@ -126,6 +126,3 @@ class AgentToAgent(Session):
         if getattr(self, "task", None):
             self.task.cancel()
 
-
-if __name__ == "__main__":
-    serve(AgentToAgent, page="agent-to-agent", port=7861)

@@ -4,28 +4,29 @@
     async for pcm in tts.speak("flux-kit-en", "Hello there!", {"excited": 0.8}):
         ...                                   # PCM16, 24 kHz, mono
 
-With STEER_URL and STEER_TOKEN in .env, lines go to the steering gateway, and dials like
+With STEER_URL and STEER_TOKEN set (Doppler or .env), lines go to the steering gateway, and dials like
 {"excited": 0.8} change how they sound. Without them (or if the gateway is down), lines go to
 plain Deepgram Flux TTS and the dials are ignored. Everything else works the same.
 
 The gateway's rules (STEERING.md, section 9): one sentence per request, chain sentences with
-`context_id` so the voice carries over, buffer ~0.75 s before playing, and retry 429/503.
+`context_id` so the voice carries over, buffer ~0.75 s before playing, retry 429/503, and retry a 502 once.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections.abc import AsyncIterator
 
 import aiohttp
+
+from .config import settings
 
 log = logging.getLogger("kit")
 
 SAMPLE_RATE = 24000  # PCM16 mono
 BUFFER_BYTES = 36000  # 0.75 s: hold back this much before the first chunk, so steering never stutters
-RETRY_WAITS = (0.5, 1.5, 4.0)  # before each retry of a 429 (too fast) or 503 (busy)
+RETRY_WAITS = (0.5, 1.5, 4.0)  # before each retry of a 429 (too fast), 502 (an engine error) or 503 (busy)
 PLAIN_URL = "https://api.deepgram.com/v2/speak"
 TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=5, sock_read=30)
 
@@ -38,28 +39,35 @@ class Tts:
         self.steering = False  # True once the gateway answered
         self.note = ""  # why steering is off
         self.dials: dict[str, str] = {}  # every dial the gateway has: name -> group (emotion, accent, character)
-        self.voices: list[str] = []
+        self.ranges: dict[str, dict] = {}  # name -> its /dials entry: group, min, max, suggested
         self._contexts: dict[str, str] = {}  # voice -> last x-context-id, so the voice carries over
         self._http: aiohttp.ClientSession | None = None
 
     @classmethod
     async def from_env(cls) -> Tts:
-        tts = cls(os.environ["DEEPGRAM_API_KEY"], os.environ.get("STEER_URL", ""),
-                  os.environ.get("STEER_TOKEN", ""))
+        s = settings()
+        tts = cls(s.deepgram_api_key, s.steer_url, s.steer_token)
         await tts.connect()
         return tts
 
     async def connect(self) -> None:
-        """Check the gateway and load its voices and dials. Falls back to plain Flux TTS if it can't."""
+        """Check the gateway and load its dials. Falls back to plain Flux TTS if it can't."""
         if not (self.steer_url and self.steer_token):
-            self.note = "STEER_URL and STEER_TOKEN aren't in .env"
+            self.note = "STEER_URL and STEER_TOKEN aren't set"
             return
-        try:
-            self.dials = {d["name"]: d.get("group", "") for d in (await self._get("/dials"))["dials"]}
-            self.voices = (await self._get("/voices"))["voices"]
-            self.steering = True
-        except Exception as e:
-            self.note = str(e) or type(e).__name__
+        for attempt in range(2):  # a cold start can time out once: try again before giving up
+            try:
+                self.ranges = {d["name"]: d for d in (await self._get("/dials"))["dials"]}
+                self.dials = {name: d.get("group", "") for name, d in self.ranges.items()}
+                self.steering, self.note = True, ""
+                return
+            except Exception as e:
+                self.note = str(e) or type(e).__name__
+
+    @property
+    def can_retry(self) -> bool:
+        """Steering is set up but its dials didn't load (the service was slow or down): worth trying again."""
+        return not self.steering and bool(self.steer_url and self.steer_token)
 
     def emotions(self) -> list[str]:
         """The emotion dials (angry, whisper, ...). Without steering, a short list so tagging still works."""
@@ -82,6 +90,10 @@ class Tts:
         if held:
             yield bytes(held)
 
+    def new_chain(self, voice: str) -> None:
+        """Forget the voice's context: its next line starts fresh, as if from a new character."""
+        self._contexts.pop(voice, None)
+
     async def close(self) -> None:
         if self._http is not None:
             await self._http.close()
@@ -91,7 +103,8 @@ class Tts:
     async def _steer(self, voice: str, text: str, dials: dict[str, float]) -> AsyncIterator[bytes]:
         body = {"voice": voice, "text": text[:600], "dials": dials, "context_id": self._contexts.get(voice)}
         headers = {"Authorization": f"Bearer {self.steer_token}"}
-        for wait in (*RETRY_WAITS, None):
+        waits = list(RETRY_WAITS)
+        while True:
             async with self._session().post(f"{self.steer_url}/speak", json=body, headers=headers) as resp:
                 if resp.status == 200:
                     if resp.headers.get("x-context-id"):
@@ -100,7 +113,9 @@ class Tts:
                         yield chunk
                     return
                 error = f"steering {resp.status}: {(await resp.text())[:200]}"
-            if wait is None or resp.status not in (429, 503):
+            if resp.status in (429, 502, 503) and waits:
+                wait = waits.pop(0)
+            else:
                 raise RuntimeError(error)
             log.warning(f"{error}; retrying in {wait} s")
             await asyncio.sleep(wait)

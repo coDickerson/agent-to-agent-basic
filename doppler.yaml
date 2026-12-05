@@ -1,0 +1,5 @@
+# Which Doppler project and config this folder uses. Run once: doppler setup --no-interactive
+# Then run a starter with its keys: doppler run -- uv run -m apps.accent_game
+setup:
+  project: deepgram-event
+  config: dev
