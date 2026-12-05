@@ -6,7 +6,6 @@ import asyncio
 import logging
 import random
 import re
-import time
 
 from kit import llm
 from kit.app import Session
@@ -15,7 +14,8 @@ from .dials import label, spoken, top_gain
 from .findings import findings
 from .settings import (CHOICES, LLM_TRIES, MODES, NAME, REVEAL, RIGHT, RIGHT_FIRST, SHARES, TOPICS, VOICES, WRITER,
                        WRONG)
-from .store import load_player, save_guess, save_player, saved_guesses
+from .models import MISSED, NAMED
+from .store import MemoryStore, open_store
 
 log = logging.getLogger("accent_game")
 TIDY = re.compile(r"^\s*(?:\d+[.):]|[-*•])\s*|\[[^\]]*\]")  # numbering, bullets and [tags] the LLM may add anyway
@@ -33,8 +33,8 @@ class AccentGame(Session):
                 self.modes[mode] = {**info, "id": mode, "tops": tops, "uniform": len(set(tops.values())) == 1,
                                     "offered": min(CHOICES, len(pool))}
         self.mode = next(iter(self.modes), "accent")
-        self.game = self.player  # names this player's rounds in the saved guesses
         self.score = self.round = self.level = self.replays = 0
+        self.round_id: int | None = None  # this round in the store. None if it couldn't be saved.
         self.secret = self.voice = ""
         self.options: list[str] = []  # this round's names on offer: the secret and CHOICES - 1 others
         self.lines: list[str] = []
@@ -43,7 +43,13 @@ class AccentGame(Session):
         self.guessing = False  # a clue is out and the round isn't over
         self.heard = False  # the current clue has started playing
         self.task: asyncio.Task | None = None
+        self.notes: set[asyncio.Task] = set()  # small saves that mustn't hold up the voice
         self.writer = asyncio.create_task(self.write_lines())  # the first round's lines, ready before you press play
+        try:
+            self.store = await open_store()
+        except Exception as e:  # the database is down: play on, and keep this visit in memory
+            log.warning(f"couldn't open the database: {e}")
+            self.store = MemoryStore()
         await self.restore()
         await self.send_json({
             "type": "ready", "steering": self.tts.steering, "llm": llm.model(), "shares": SHARES, "mode": self.mode,
@@ -60,33 +66,38 @@ class AccentGame(Session):
             await self.send_findings()
 
     # -- saving: so a reconnect, on any server, picks the game up where it was ---------------------
+    # (a round in progress stays in the store until it ends, or a new round or mode replaces it)
 
     async def restore(self) -> None:
-        """This player's score, rounds, mode and round in progress, if they have any."""
+        """This player's score, round count, mode and round in progress, if they have any."""
         try:
-            saved = await load_player(self.player)
+            player = await self.store.load(self.player)
         except Exception as e:
             log.warning(f"couldn't load the player: {e}")
-            saved = None
-        if not saved:
             return
-        self.score, self.round = saved["score"], saved["rounds"]
-        game = saved["game"] or {}
-        if game.get("mode") in self.modes:
-            self.mode = game["mode"]
-        live = game.get("live")
-        if (live and live.get("mode") == self.mode and live.get("secret") in live.get("options", [])
-                and all(d in self.tops for d in live["options"]) and len(live.get("lines", [])) == len(SHARES)):
-            self.secret, self.voice, self.level, self.options = live["secret"], live["voice"], live["level"], live["options"]
-            self.lines, self.wrong, self.played = live["lines"], set(live["wrong"]), live["played"]
-            self.replays, self.guessing, self.heard = live["replays"], True, True  # the page asks again if it missed it
+        self.score, self.round = player.score, player.rounds
+        if player.mode in self.modes:
+            self.mode = player.mode
+        live = player.live
+        if not live:
+            return
+        clue = live.clues[-1] if live.clues else None
+        if (clue and clue.guess is None and live.mode == self.mode and live.dial in live.options
+                and all(d in self.tops for d in live.options) and len(live.lines) == len(SHARES)
+                and live.suggested_gain == self.tops[live.dial]):
+            self.round_id, self.secret, self.voice = live.id, live.dial, live.voice
+            self.options, self.lines = live.options, live.lines
+            self.level, self.replays, self.heard = clue.level, clue.replays, clue.heard
+            self.wrong = {c.guess for c in live.clues if c.correct is False}
+            self.played = [{"gain": c.gain, "guess": c.guess, "correct": c.correct} for c in live.clues if c.guess]
+            self.guessing = True
+        else:  # the dials or the steps have changed since: it can't be picked up, so it's over
+            await self.saved(self.store.leave(live.id))
 
-    async def save(self) -> None:
-        live = ({"mode": self.mode, "secret": self.secret, "voice": self.voice, "level": self.level, "lines": self.lines,
-                 "options": self.options,
-                 "wrong": sorted(self.wrong), "played": self.played, "replays": self.replays} if self.guessing else None)
+    async def saved(self, saving):
+        """Wait for something to be saved. If it can't be, say so in the log and play on."""
         try:
-            await save_player(self.player, self.score, self.round, {"mode": self.mode, "live": live})
+            return await saving
         except Exception as e:
             log.warning(f"couldn't save the game: {e}")
 
@@ -101,17 +112,21 @@ class AccentGame(Session):
 
     async def send_findings(self) -> None:
         try:
-            rows = await saved_guesses(self.mode)
+            rounds = await self.store.finished(self.mode)
         except Exception as e:
-            log.warning(f"couldn't load the saved guesses: {e}")
-            rows = []
-        await self.send_json(findings(self.modes[self.mode], rows))
+            log.warning(f"couldn't load the finished rounds: {e}")
+            rounds = []
+        await self.send_json(findings(self.modes[self.mode], rounds))
 
     async def send_json(self, message: dict) -> None:
         if "dials" in message and isinstance(message["dials"], dict):  # the secret dial is the answer: never sent with a line
             message = {**message, "dials": {k: v for k, v in message["dials"].items() if k != self.secret}}
-        if message.get("type") == "speak":
-            self.heard = True
+        if message.get("type") == "speak" and self.guessing and not self.heard:
+            self.heard = True  # saved with the guess too; noted now so a reconnect before the guess knows
+            if self.round_id is not None:
+                note = asyncio.create_task(self.saved(self.store.heard(self.round_id, self.level)))
+                self.notes.add(note)
+                note.add_done_callback(self.notes.discard)
         await super().send_json(message)
 
     async def on_message(self, message: dict) -> None:
@@ -121,12 +136,12 @@ class AccentGame(Session):
                 await self.send_json({"type": "error", "message": "This game needs steering: check STEER_URL "
                                                                   "and STEER_TOKEN, then restart."})
                 return
-            self.halt()
+            await self.drop_round()
             self.task = asyncio.create_task(self.new_round())
         elif kind == "mode" and message.get("mode") in self.modes and message["mode"] != self.mode:
-            self.halt()  # a round in progress is dropped, and never counts in the results
+            await self.drop_round()
             self.mode = message["mode"]
-            await self.save()
+            await self.saved(self.store.set_mode(self.player, self.mode))
             await self.send_json({"type": "mode", "mode": self.mode})
             await self.send_findings()
         elif kind == "guess" and self.guessing:
@@ -134,14 +149,17 @@ class AccentGame(Session):
         elif kind == "replay" and self.guessing:
             self.replays += 1
             self.speaker.stop()
-            await self.save()
-            await self.give_clue()
+            if self.round_id is not None:
+                await self.saved(self.store.replayed(self.round_id, self.level))
+            await self.give_clue(again=True)
 
-    def halt(self) -> None:
-        """Stop the round's task and voice."""
+    async def drop_round(self) -> None:
+        """Stop the round's task and voice. A round in progress is left, and never counts in the results."""
         if self.task:
             self.task.cancel()
         self.speaker.stop()
+        if self.guessing and self.round_id is not None:
+            await self.saved(self.store.leave(self.round_id))
         self.guessing = False
 
     # -- a round -----------------------------------------------------------------------------------
@@ -169,13 +187,18 @@ class AccentGame(Session):
         self.options = sorted([self.secret, *others], key=lambda d: label(d, self.mode))
         self.voice = random.choice(VOICES)
         self.lines, self.level, self.replays, self.wrong, self.played = lines, 0, 0, set(), []
-        self.guessing = True
-        await self.save()
+        entry = self.tts.ranges.get(self.secret, {})
+        self.round_id = await self.saved(self.store.start_round(
+            self.player, mode=self.mode, dial=self.secret, voice=self.voice, suggested_gain=self.tops[self.secret],
+            max_gain=float(entry.get("max") or self.tops[self.secret]), options=self.options, lines=self.lines,
+            gain=self.gain(0)))
         await self.give_clue()
 
-    async def give_clue(self) -> None:
-        """Say this clue's line with the secret dial at this clue's gain."""
-        self.guessing, self.heard = True, False
+    async def give_clue(self, again: bool = False) -> None:
+        """Say this clue's line with the secret dial at this clue's gain. `again`: it's a replay."""
+        self.guessing = True
+        if not again:
+            self.heard = False  # a clue counts as heard once it has started playing, however often it's replayed
         uniform = self.modes[self.mode]["uniform"]  # otherwise the gain itself would hint at the dial
         await self.send_json({"type": "clue", "level": self.level, "share": SHARES[self.level],
                               "gain": self.gain(self.level) if uniform else None,
@@ -187,13 +210,18 @@ class AccentGame(Session):
             return
         self.speaker.stop()
         right, last = dial == self.secret, self.level == len(SHARES) - 1
-        await self.record(dial, right, right or last)
-        result = {"type": "result", "guess": dial, "correct": right, "over": right or last}
-        if right or last:  # the round is over: the voice says what it was, with the dial at its top gain
+        over = right or last
+        self.played.append({"gain": self.gain(self.level), "guess": dial, "correct": right})
+        if self.round_id is not None:  # `heard` is False if the clue hadn't started playing (it failed, or you guessed early)
+            await self.saved(self.store.guessed(
+                self.round_id, self.level, guess=dial, correct=right, heard=self.heard,
+                outcome=(NAMED if right else MISSED) if over else None,
+                next_gain=None if over else self.gain(self.level + 1)))
+        result = {"type": "result", "guess": dial, "correct": right, "over": over}
+        if over:  # the voice says what it was, with the dial at its top gain
             self.guessing = False
             points = len(SHARES) - self.level if right else 0
             self.score += points
-            await self.save()
             opener = (RIGHT_FIRST if self.level == 0 else RIGHT) if right else WRONG
             line = f"{opener} {REVEAL[self.mode].format(name=spoken(self.secret, self.mode))}"
             await self.send_json({
@@ -207,22 +235,8 @@ class AccentGame(Session):
             self.wrong.add(dial)
             self.level += 1
             self.replays = 0
-            await self.save()
             await self.send_json(result)
             await self.give_clue()
-
-    async def record(self, guess: str, right: bool, over: bool) -> None:
-        """Save one guess. `heard` is False if the clue hadn't started playing (it failed, or you guessed early)."""
-        self.played.append({"gain": self.gain(self.level), "guess": guess, "correct": right})
-        row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "game": self.game, "round": self.round,
-               "mode": self.mode, "dial": self.secret, "voice": self.voice, "level": self.level,
-               "share": SHARES[self.level], "gain": self.gain(self.level), "guess": guess, "correct": right,
-               "over": over, "heard": self.heard, "replays": self.replays, "text": self.lines[self.level],
-               "options": self.options}  # what was on offer: a wrong guess only means something next to this
-        try:
-            await save_guess(self.player, row)
-        except Exception as e:
-            log.warning(f"couldn't save the guess: {e}")
 
     def performed(self, script: str, gain: float) -> list[tuple[str, dict[str, float]]]:
         """A line's sentences and the exact dials each is sent with: its emotion tags, plus the secret dial.
@@ -261,3 +275,5 @@ class AccentGame(Session):
         for task in (getattr(self, "task", None), getattr(self, "writer", None)):
             if task:
                 task.cancel()
+        if notes := getattr(self, "notes", None):  # let the last small saves land
+            await asyncio.gather(*notes, return_exceptions=True)

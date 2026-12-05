@@ -7,6 +7,7 @@ import pytest
 
 from apps.accent_game import game as game_module
 from apps.accent_game.game import AccentGame
+from apps.accent_game.models import LEFT, NAMED
 from apps.accent_game.settings import CHOICES, SHARES
 
 ACCENTS = [f"accent_{place}" for place in ("australia", "england", "hongkong", "india", "ireland", "malaysia",
@@ -55,14 +56,16 @@ class Steering:
 
 
 class Speaker:
-    """Says nothing, but tells the page each line started playing, as the real one does."""
+    """Says nothing, but tells the page each line started playing, as the real one does.
+    `plays=False`: the audio never arrives (the steering service failed)."""
 
-    def __init__(self, game):
-        self.game, self.said = game, []
+    def __init__(self, game, plays=True):
+        self.game, self.plays, self.said = game, plays, []
 
     async def say(self, name, voice, text, dials):
         self.said.append((text, dials))
-        await self.game.send_json({"type": "speak", "agent": name, "text": text, "dials": dials})
+        if self.plays:
+            await self.game.send_json({"type": "speak", "agent": name, "text": text, "dials": dials})
 
     async def end_turn(self, name): ...
 
@@ -88,16 +91,17 @@ def llm_that_writes(*replies):
 
 
 @pytest.fixture
-def open_game(monkeypatch):
-    """Open the game as a page would: `await open_game()` gives (game, page). `llm=` sets what the LLM writes."""
+def open_game(monkeypatch, memory_store):
+    """Open the game as a page would: `await open_game()` gives (game, page). Every game opened in one test
+    shares one store, as reconnects do. `llm=` sets what the LLM writes; `plays=False` means no audio arrives."""
 
-    async def open_(page=None, llm=(LINES,)):
+    async def open_(page=None, llm=(LINES,), plays=True):
         client, _calls = llm_that_writes(*llm)
         monkeypatch.setattr(game_module.llm, "client", lambda: client)
         monkeypatch.setattr(game_module.llm, "model", lambda: "pretend-model")
         page = page or Page()
         game = AccentGame(page, Steering())
-        game.speaker = Speaker(game)
+        game.speaker = Speaker(game, plays)
         await game.start()
         return game, page
 
@@ -232,4 +236,99 @@ async def test_switching_mode_drops_the_round_in_progress(open_game):
     await play(game, {"type": "start"})
     clue = page.last("clue")
     assert clue["gain"] is None and sorted(clue["choices"]) == ["cowboy", "phone"]  # mixed ranges: the gain would give it away
+    await game.close()
+
+
+# -- what gets saved ----------------------------------------------------------------------------------
+
+
+async def test_a_round_is_saved_with_the_dials_range_and_every_clue(open_game, memory_store):
+    game, page = await open_game()
+    await play(game, {"type": "mode", "mode": "character"})
+    await play(game, {"type": "start"})
+    secret, other = game.secret, next(d for d in ("cowboy", "phone") if d != game.secret)
+    await play(game, {"type": "replay"})
+    await play(game, {"type": "guess", "dial": other})
+    await play(game, {"type": "guess", "dial": secret})
+    await game.close()
+    [saved] = await memory_store.finished("character")
+    assert (saved.dial, saved.outcome, saved.player_id) == (secret, NAMED, game.player)
+    assert (saved.suggested_gain, saved.max_gain) == {"cowboy": (1.0, 1.5), "phone": (0.5, 0.5)}[secret]
+    assert sorted(saved.options) == ["cowboy", "phone"] and len(saved.lines) == len(SHARES)
+    top = saved.suggested_gain
+    assert [(c.level, c.gain, c.heard, c.replays, c.guess, c.correct) for c in saved.clues] == [
+        (0, round(top * 0.2, 3), True, 1, other, False), (1, round(top * 0.4, 3), True, 0, secret, True)]
+
+
+async def test_the_score_is_worked_out_from_rounds_so_a_failed_load_cant_wipe_it(open_game, memory_store, monkeypatch):
+    game, page = await open_game()
+    await play(game, {"type": "start"})
+    await play(game, {"type": "guess", "dial": game.secret})
+    assert page.last("result")["score"] == 5
+    await game.close()
+
+    async def down(_player):
+        raise ConnectionError("the database is down")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(memory_store, "load", down)
+        offline, offline_page = await open_game(page=Page())
+        assert offline_page.last("resume")["score"] == 0  # it couldn't look the score up
+        await play(offline, {"type": "start"})
+        await play(offline, {"type": "guess", "dial": offline.secret})
+        await offline.close()
+
+    _again, new_page = await open_game(page=Page())
+    assert new_page.last("resume") == {"type": "resume", "round": 2, "score": 10}
+
+
+async def test_a_clue_that_never_played_isnt_counted_even_after_a_reconnect(open_game, memory_store):
+    game, _page = await open_game(plays=False)  # the audio fails
+    await play(game, {"type": "start"})
+    secret = game.secret
+    await game.close()
+
+    again, new_page = await open_game(page=Page(), plays=False)
+    assert again.heard is False
+    await play(again, {"type": "guess", "dial": secret})
+    await again.close()
+    [saved] = await memory_store.finished("accent")
+    assert saved.clues[0].heard is False
+    assert new_page.last("findings")["rounds"] == 0
+
+
+async def test_a_replay_doesnt_unhear_a_clue(open_game, memory_store):
+    game, _page = await open_game()
+    await play(game, {"type": "start"})
+    game.speaker.plays = False  # the replay's audio fails, but the clue was heard the first time
+    await play(game, {"type": "replay"})
+    await play(game, {"type": "guess", "dial": game.secret})
+    await game.close()
+    [saved] = await memory_store.finished("accent")
+    assert saved.clues[0].heard is True and saved.clues[0].replays == 1
+
+
+async def test_a_round_given_up_on_is_marked_left(open_game, memory_store):
+    game, page = await open_game()
+    await play(game, {"type": "start"})
+    first = game.round_id
+    await play(game, {"type": "start"})  # a new round before the first one ended
+    await play(game, {"type": "mode", "mode": "character"})  # and a mode switch during the second
+    await game.close()
+    assert [r.outcome for r in memory_store.rounds.values()] == [LEFT, LEFT]
+    assert first != game.round_id
+    assert (await memory_store.load(game.player)).rounds == 2 and page.last("round")["round"] == 2
+
+
+async def test_the_game_plays_on_when_saving_fails(open_game, memory_store, monkeypatch):
+    async def down(*_args, **_kwargs):
+        raise ConnectionError("the database is down")
+
+    for name in ("start_round", "guessed", "heard", "replayed", "leave", "finished", "set_mode"):
+        monkeypatch.setattr(memory_store, name, down)
+    game, page = await open_game()
+    await play(game, {"type": "start"})
+    await play(game, {"type": "replay"})
+    await play(game, {"type": "guess", "dial": game.secret})
+    assert page.last("result")["correct"] and page.last("result")["score"] == 5
     await game.close()

@@ -17,18 +17,17 @@ climbs its own range.
 The voice and the kind of sentence stay the same; only the gain changes. The LLM writes flat,
 everyday lines and is never told the dial, so the words can't give it away: you have to hear it.
 
-Every guess is saved, and the page turns the saved guesses into results: how strong each dial has
-to be before people name it, and what it gets mistaken for. With DATABASE_URL set (Postgres: Vercel's
-Neon integration sets it) guesses go to the database, along with each player's score and the round
-they're in, so a game picks up where it was after a reconnect. Without it, guesses go to
-runs/accent_game.jsonl and a game lasts as long as the server.
+Every round, clue and guess is saved, and the page turns the finished rounds into results: how strong
+each dial has to be before people name it, and what it gets mistaken for. With DATABASE_URL set
+(Postgres: Vercel's Neon integration sets it) they go to the database, so a game picks up where it
+was after a reconnect, on any server. Without it they're kept in memory, as long as the server runs.
 
     settings.py   make it yours: clue strengths, voices, modes, topics, the LLM's prompt, the voice's lines
     game.py       the rounds: pick a dial, give clues, take guesses, pick up after a reconnect
     dials.py      what each dial is called
-    models.py     the database tables
-    store.py      saving and loading: Postgres, or memory and a file
-    findings.py   the results worked out from the saved guesses
+    models.py     the database tables: players, rounds, clues
+    store.py      saving and loading: Postgres, or memory
+    findings.py   the results worked out from the finished rounds
     web/          the page
 """
 

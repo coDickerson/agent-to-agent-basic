@@ -102,7 +102,22 @@ dial's top gain. The top is the dial's suggested gain from `GET /dials`: 1.0 for
 - The page shows each clue's request, with the dial's name hidden. In character mode it shows the share instead of the gain, because a gain of 0.1 would give away `phone` or `underwater`.
 - The voice and the kind of sentence stay the same. Each clue is a fresh request (no `context_id`), so only the gain changes. The LLM writes flat lines and is never told the dial. Every line comes from the LLM: if it fails twice, the round is called off and nothing is counted.
 - When a round ends, a recap lists the exact dials behind every clue, and the voice says the answer with the dial at its top gain (with an emotion stacked on top, except in emotion mode).
-- Every guess is saved to `runs/accent_game.jsonl`. Under the game, the results show how many rounds were solved by each clue against random guessing, and for each dial: how often it was named, the typical gain when it was (next to the gain the service suggests for it), and what it was most often mistaken for. Rounds where a clue didn't play are left out. Delete the file to start the results again.
+- Every round, clue and guess is saved (see [Where the game is saved](#where-the-game-is-saved)). Under the game, the results show how many rounds were solved by each clue against random guessing, and for each dial: how often it was named, the typical gain when it was (next to the gain the service suggests for it), and what it was most often mistaken for. Rounds where a clue didn't play, or that were left unfinished, are left out.
+
+## Where the game is saved
+
+With `DATABASE_URL` set, the game saves to Postgres. Without it, it keeps the same things in memory, and they're gone
+when the server stops. The tables are in [apps/accent_game/models.py](apps/accent_game/models.py):
+
+| Table | One row per | Holds |
+| --- | --- | --- |
+| `players` | browser | the mode they last picked |
+| `rounds` | round played | the secret dial, the voice, the dial's suggested and maximum gain at the time, the 12 names on offer, the five lines, and how it ended (`named`, `missed` or `left`) |
+| `clues` | clue given | its gain, whether it started playing, replays, and the guess it got |
+
+Nothing is stored twice: a player's score and round count are worked out from their rounds, and the results from
+finished rounds. A round in progress is just a round with no outcome yet, which is how a reconnect picks it up.
+To change a table, add an entry to `MIGRATIONS` in models.py; each one runs once per database.
 
 ## Make it yours
 
@@ -141,9 +156,9 @@ apps/
     settings.py       make it yours: clue strengths, voices, modes, topics, the LLM's prompt
     game.py           the rounds: pick a dial, give clues, take guesses, pick up after a reconnect
     dials.py          what each dial is called
-    models.py         the database tables
-    store.py          saving and loading: Postgres, or memory and a file
-    findings.py       the results worked out from the saved guesses
+    models.py         the database tables: players, rounds, clues
+    store.py          saving and loading: Postgres, or memory
+    findings.py       the results worked out from the finished rounds
     web/
 kit/                  shared plumbing
   config.py           every setting read from the environment (keys, DATABASE_URL, PORT)
@@ -155,7 +170,7 @@ kit/                  shared plumbing
   db.py               Postgres (DATABASE_URL), for what has to outlive a connection
   web/                what every page loads from /shared/ (mic, playback, orb, pipeline, ribbon)
 server.py             all three apps in one server, for hosting on Vercel
-tests/                run with: uv run pytest (no keys, network or database needed)
+tests/                uv run pytest (no keys needed). With DATABASE_URL set, the storage tests also run on Postgres
 ```
 
 An app tells the server about itself in its `__init__.py` (`APP`: page name, session class, page folder, port),
@@ -187,9 +202,9 @@ How the game survives Vercel's limits:
 - **A connection lasts at most 5 minutes** on the Hobby plan, and a reconnect can land on another server.
   So the game page reconnects by itself (with growing, jittered waits), and swaps in a fresh connection
   at a quiet moment once the old one is 4 minutes old. The other two pages don't reconnect: start again.
-- **Each player's game is in Postgres** (`players`: score, rounds, the round in progress), along with
-  every guess (`guesses`). The tables are in [apps/accent_game/models.py](apps/accent_game/models.py). A player is an ID the page keeps in the browser, so the same browser picks
-  up the same game after a reconnect or a reload.
+- **Each player's game is in Postgres** ([Where the game is saved](#where-the-game-is-saved)), every round,
+  clue and guess of it. A player is an ID the page keeps in the browser, so the same browser picks up the same
+  game after a reconnect or a reload.
 
 Before you share the link:
 - **Anyone with the link spends your keys.** Each player gets their own session, so several people can

@@ -116,7 +116,10 @@ def build_app(apps: Sequence[App]):
             session = session_class(websocket, await get_tts())
             key = (page, session.player)
             if (old := state["sessions"].get(key)) is not None:
-                await old.websocket.close(*REPLACED)
+                try:
+                    await old.websocket.close(*REPLACED)
+                except Exception:
+                    pass  # it had already gone (a page that reconnects at once): nothing to take over from
             state["sessions"][key] = session
             try:
                 await session.start()

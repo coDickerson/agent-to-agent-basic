@@ -1,47 +1,43 @@
-"""The results: what the saved guesses add up to. Pure functions, no database and no network."""
+"""The results: what the finished rounds add up to. Pure functions, no database and no network."""
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections import Counter
 
+from .models import MISSED, NAMED, Round
 from .settings import SHARES
 
 
-def findings(mode: dict, rows: list[dict]) -> dict:
-    """What the saved guesses add up to, for one mode: how strong each dial has to be before people name it."""
-    rounds: dict[tuple, list[dict]] = {}
-    for row in rows:
-        try:
-            rounds.setdefault((row["game"], row["round"]), []).append(row)
-        except (KeyError, TypeError):
-            pass  # a row that isn't ours
+def counts(mode: dict, round_: Round) -> bool:
+    """A finished round played the way the game is played today: the same dials, steps, number of names and
+    suggested gain, where every clue had started playing before its guess."""
+    top = mode["tops"].get(round_.dial)
+    return (round_.outcome in (NAMED, MISSED) and top is not None and math.isclose(round_.suggested_gain, top)
+            and len(round_.options) == mode["offered"] and len(round_.lines) == len(SHARES) and bool(round_.clues)
+            and all(clue.heard and clue.guess is not None and clue.level < len(SHARES)
+                    and math.isclose(clue.gain, round(top * SHARES[clue.level], 3)) for clue in round_.clues))
 
-    def counts(rows: list[dict]) -> bool:
-        """A finished round on today's dials, steps and number of names, where every clue had started playing
-        before the guess."""
-        try:
-            return (rows[-1]["over"] and rows[0]["dial"] in mode["tops"] and len(rows[0]["options"]) == mode["offered"]
-                    and all(r["heard"] and r["share"] == SHARES[r["level"]] for r in rows))
-        except (KeyError, IndexError, TypeError):
-            return False
 
-    done = [rows for rows in rounds.values() if counts(rows)]
-    solved = [rows[-1] for rows in done if rows[-1]["correct"]]
+def findings(mode: dict, rounds: list[Round]) -> dict:
+    """What the rounds add up to, for one mode: how strong each dial has to be before people name it."""
+    done = [r for r in rounds if counts(mode, r)]
+    solved = [r.clues[-1] for r in done if r.outcome == NAMED]  # the clue each was named on
     top = next(iter(mode["tops"].values())) if mode["uniform"] else None
     by_step = []
     for level, share in enumerate(SHARES):
-        found = sum(row["level"] <= level for row in solved)  # named at this clue or an earlier one
+        found = sum(clue.level <= level for clue in solved)  # named at this clue or an earlier one
         by_step.append({"share": share, "gain": round(top * share, 3) if top else None, "found": found,
                         "rate": found / len(done) if done else 0,
                         "chance": (level + 1) / mode["offered"]})  # random guessing: one more name tried per clue
     table = []
     for dial in mode["tops"]:
-        mine = [rows for rows in done if rows[0]["dial"] == dial]
-        hits = [rows[-1]["gain"] for rows in mine if rows[-1]["correct"]]
-        wrong = Counter(row["guess"] for rows in mine for row in rows if not row["correct"])
+        mine = [r for r in done if r.dial == dial]
+        hits = [r.clues[-1].gain for r in mine if r.outcome == NAMED]
+        wrong = Counter(clue.guess for r in mine for clue in r.clues if not clue.correct)
         table.append({"id": dial, "rounds": len(mine), "found": len(hits), "top": mode["tops"][dial],
                       "gain": statistics.median(hits) if hits else None,
                       "mistaken": wrong.most_common(1)[0][0] if wrong else None})
-    return {"type": "findings", "mode": mode["id"], "rounds": len(done), "sessions": len({rows[0]["game"] for rows in done}),
+    return {"type": "findings", "mode": mode["id"], "rounds": len(done), "sessions": len({r.player_id for r in done}),
             "by_step": by_step, "dials": table}
