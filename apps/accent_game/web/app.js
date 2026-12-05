@@ -1,4 +1,4 @@
-// The "Hear the dial" page. The server (accent_game.py) runs the game; this page shows the clue
+// The "Hear the dial" page. The server (apps/accent_game/game.py) runs the game; this page shows the clue
 // you're on and the request it was made with, takes your guess, recaps each round, and shows what
 // everyone's saved guesses add up to.
 

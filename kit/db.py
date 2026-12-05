@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
+
+from .config import settings
 
 log = logging.getLogger("kit")
 
@@ -26,7 +27,7 @@ _lock = asyncio.Lock()
 async def pool():
     """The shared pool, opened on first use. None without DATABASE_URL."""
     global _pool
-    url = os.environ.get("DATABASE_URL")
+    url = settings().database_url
     if not url:
         return None
     async with _lock:

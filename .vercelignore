@@ -4,6 +4,7 @@
 .context/
 __pycache__/
 runs/
+tests/
 out/
 *.wav
 *.mp3

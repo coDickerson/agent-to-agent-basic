@@ -15,13 +15,13 @@ Starter repo: [github.com/deepgram/agent-to-agent-basic](https://github.com/deep
 
 ## The starters
 
-| Starter | What it does | Run | Open |
+| Starter | What it does | Run (`uv run -m ...`) | Open |
 | --- | --- | --- | --- |
-| **Voice agent** | You talk to one agent. It picks an emotion for each sentence and its voice acts it out. | `voice_agent.py` | <http://localhost:7860> |
-| **Agent to agent** | Two agents talk a topic through (by default: launch on Friday, or test for another week?). You can type a twist mid-scene. | `agent_to_agent.py` | <http://localhost:7861> |
-| **Hear the dial** | A game. A mystery voice gives five clues while one secret dial (an accent, emotion or character) gets stronger. Guess it early to score more. It saves every guess and shows how strong each dial has to be before people name it. Needs steering. | `accent_game.py` | <http://localhost:7862> |
+| **Voice agent** | You talk to one agent. It picks an emotion for each sentence and its voice acts it out. | `apps.voice_agent` | <http://localhost:7860> |
+| **Agent to agent** | Two agents talk a topic through (by default: launch on Friday, or test for another week?). You can type a twist mid-scene. | `apps.agent_to_agent` | <http://localhost:7861> |
+| **Hear the dial** | A game. A mystery voice gives five clues while one secret dial (an accent, emotion or character) gets stronger. Guess it early to score more. It saves every guess and shows how strong each dial has to be before people name it. Needs steering. | `apps.accent_game` | <http://localhost:7862> |
 
-Each starter is one short Python file, plus a page that shows what's happening as it happens. Copy one and make it yours.
+Each starter is one folder in [apps/](apps): its Python, and a page (`web/`) that shows what's happening as it happens. Copy one and make it yours.
 
 ## Quick start
 
@@ -32,23 +32,23 @@ With [Doppler](https://docs.doppler.com/docs/install-cli) (keys live in the proj
 ```bash
 doppler setup --no-interactive          # once
 uv sync
-doppler run -- uv run voice_agent.py    # or: agent_to_agent.py, or: accent_game.py
+doppler run -- uv run -m apps.voice_agent    # or: apps.agent_to_agent, or: apps.accent_game
 ```
 
 No Doppler? Put the keys in a `.env` file instead (it's git-ignored) and drop the `doppler run --`:
 
 ```bash
 cp .env.example .env      # paste in your keys
-uv run voice_agent.py
+uv run -m apps.voice_agent
 ```
 
-No uv? `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`, then `python voice_agent.py`.
+No uv? `python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`, then `python -m apps.voice_agent`.
 
 **Steering (step 3) is optional.** Without it you get plain voices. The terminal and the page both show whether steering is on. Everything else about steering is in [STEERING.md](STEERING.md).
 
 ## Barge-in
 
-- **Voice agent: off by default.** You take turns: while the agent talks, the mic is muted, so on laptop speakers it can't hear itself and cut itself off. Pausing mid-sentence is fine: if you carry on before it speaks, it drops that reply and keeps listening. Wearing headphones? Set `BARGE_IN = True` in [voice_agent.py](voice_agent.py) and it stops as soon as you talk.
+- **Voice agent: off by default.** You take turns: while the agent talks, the mic is muted, so on laptop speakers it can't hear itself and cut itself off. Pausing mid-sentence is fine: if you carry on before it speaks, it drops that reply and keeps listening. Wearing headphones? Set `BARGE_IN = True` in [apps/voice_agent/agent.py](apps/voice_agent/agent.py) and it stops as soon as you talk.
 - **Agent to agent: none.** The agents take strict turns and never talk over each other. There's no mic, so you can't interrupt them. A twist you type goes into the next line they write, and the stop button ends the scene.
 
 ## How it works
@@ -71,7 +71,7 @@ On the page:
 - The pipeline lights up the stage that's working and shows its timing.
 - The ribbon adds one tile per sentence, colored by its emotion. Hover over a tile to read the sentence.
 
-## Hear the dial (accent_game.py)
+## Hear the dial (apps/accent_game)
 
 A listening game that doubles as a small listening test of the steering dials. Pick a mode:
 
@@ -83,7 +83,7 @@ A listening game that doubles as a small listening test of the steering dials. P
 
 A mode uses every dial of its kind that `GET /dials` lists, so nothing is hand-picked. Each round the
 secret is drawn at random, and you choose from 12 names: the secret and 11 others of its kind, also
-drawn at random (`CHOICES` in the file). With 12 names in every mode, random guessing is right 8% of
+drawn at random (`CHOICES` in [settings.py](apps/accent_game/settings.py)). With 12 names in every mode, random guessing is right 8% of
 the time on the first clue in all three, so the modes can be compared.
 
 Each round the voice says five clues. Every clue turns the secret dial up a step, as a share of that
@@ -106,45 +106,64 @@ dial's top gain. The top is the dial's suggested gain from `GET /dials`: 1.0 for
 
 ## Make it yours
 
-The settings are at the top of each starter file. After editing `web/`, reload the page; after editing a `.py` file, restart the server.
+The settings are at the top of each agent's file, and in the game's `settings.py`. After editing a `web/` folder, reload the page; after editing a `.py` file, restart the server.
 
 | To change | Edit |
 | --- | --- |
-| Name, personality, greeting | `NAME`, `PERSONA`, `GREETING` in [voice_agent.py](voice_agent.py) |
-| Let people interrupt the agent (use headphones) | `BARGE_IN = True` in [voice_agent.py](voice_agent.py) |
-| The agents, topic, number of turns | `AGENTS`, `TOPIC`, `TURNS` in [agent_to_agent.py](agent_to_agent.py) |
-| The game's clue strengths, dials, voices and what the voice talks about | `SHARES`, `CHOICES`, `VOICES`, `TOPICS`, `WRITER` in [accent_game.py](accent_game.py) |
+| Name, personality, greeting | `NAME`, `PERSONA`, `GREETING` in [apps/voice_agent/agent.py](apps/voice_agent/agent.py) |
+| Let people interrupt the agent (use headphones) | `BARGE_IN = True` in [apps/voice_agent/agent.py](apps/voice_agent/agent.py) |
+| The agents, topic, number of turns | `AGENTS`, `TOPIC`, `TURNS` in [apps/agent_to_agent/agents.py](apps/agent_to_agent/agents.py) |
+| The game's clue strengths, dials, voices and what the voice talks about | `SHARES`, `CHOICES`, `VOICES`, `TOPICS`, `WRITER` in [apps/accent_game/settings.py](apps/accent_game/settings.py) |
 | Voice (there are 50) | `VOICE`, or `Agent(..., voice=...)`. The list is in [STEERING.md](STEERING.md#9-full-reference-the-exact-rules) |
 | An accent or character that's always on | `BASE_DIALS`, e.g. `{"accent_scotland": 0.7}` or `{"cowboy": 0.6}` |
 | What the LLM is told about emotions | `emotion_rules()` in [kit/llm.py](kit/llm.py) |
 | Another model, or OpenAI | `LLM_MODEL`, or `OPENAI_API_KEY` (plus `OPENAI_BASE_URL` for any OpenAI-compatible server) |
-| Emotion emoji and colors | [web/shared/look.js](web/shared/look.js) |
+| Emotion emoji and colors | [kit/web/look.js](kit/web/look.js) |
 
 Some ideas:
-- Let the agents hear you by giving `AgentToAgent` the `Ears` from `voice_agent.py`.
+- Let the agents hear you by giving `AgentToAgent` the `Ears` that `apps/voice_agent/agent.py` uses.
 - Give the voice agent tools.
 - Teach the LLM steering's `[[pause=0.5]]` markup ([STEERING.md](STEERING.md#inline-markup-in-the-raw-api)).
 
 ## Files
 
+Each app is one folder: its Python, and its page in `web/`. `kit/` holds only what the apps share.
+
 ```
-voice_agent.py      the voice agent
-agent_to_agent.py   two agents talking
-accent_game.py      Hear the dial: the dial guessing game
-kit/                shared plumbing
-  stt.py            Flux STT: you started talking, what you said, your turn ended
-  llm.py            streams the LLM and splits it into (sentence, dials)
-  tts.py            steering TTS, or plain Flux TTS when steering is off
-  speaker.py        plays audio at real-time speed and keeps page events in sync with it
-  app.py            web server: serves web/, one session per player per page on /<page>/ws
-  db.py             Postgres (DATABASE_URL), for what has to outlive a connection
-server.py           all three starters in one app, for hosting on Vercel
-web/                the three pages, and shared/ (mic, playback, orb, pipeline, ribbon)
+apps/
+  voice_agent/        the voice agent
+    agent.py          its settings, and the agent
+    web/              its page
+  agent_to_agent/     two agents talking
+    agents.py         its settings, and the scene
+    web/
+  accent_game/        Hear the dial: the dial guessing game
+    settings.py       make it yours: clue strengths, voices, modes, topics, the LLM's prompt
+    game.py           the rounds: pick a dial, give clues, take guesses, pick up after a reconnect
+    dials.py          what each dial is called
+    models.py         the database tables
+    store.py          saving and loading: Postgres, or memory and a file
+    findings.py       the results worked out from the saved guesses
+    web/
+kit/                  shared plumbing
+  config.py           every setting read from the environment (keys, DATABASE_URL, PORT)
+  app.py              web server: each app's page at /<page>/, one session per player on /<page>/ws
+  stt.py              Flux STT: you started talking, what you said, your turn ended
+  llm.py              streams the LLM and splits it into (sentence, dials)
+  tts.py              steering TTS, or plain Flux TTS when steering is off
+  speaker.py          plays audio at real-time speed and keeps page events in sync with it
+  db.py               Postgres (DATABASE_URL), for what has to outlive a connection
+  web/                what every page loads from /shared/ (mic, playback, orb, pipeline, ribbon)
+server.py             all three apps in one server, for hosting on Vercel
+tests/                run with: uv run pytest (no keys, network or database needed)
 ```
+
+An app tells the server about itself in its `__init__.py` (`APP`: page name, session class, page folder, port),
+and `python -m apps.<name>` runs it.
 
 ## Host it on Vercel
 
-`server.py` puts all three starters in one app (`/accent-game/`, which `/` opens, `/voice-agent/`, `/agent-to-agent/`),
+`server.py` puts all three apps in one server (`/accent-game/`, which `/` opens, `/voice-agent/`, `/agent-to-agent/`),
 and Vercel runs it as a Python Function with WebSockets.
 
 ```bash
@@ -169,7 +188,7 @@ How the game survives Vercel's limits:
   So the game page reconnects by itself (with growing, jittered waits), and swaps in a fresh connection
   at a quiet moment once the old one is 4 minutes old. The other two pages don't reconnect: start again.
 - **Each player's game is in Postgres** (`players`: score, rounds, the round in progress), along with
-  every guess (`guesses`). A player is an ID the page keeps in the browser, so the same browser picks
+  every guess (`guesses`). The tables are in [apps/accent_game/models.py](apps/accent_game/models.py). A player is an ID the page keeps in the browser, so the same browser picks
   up the same game after a reconnect or a reload.
 
 Before you share the link:

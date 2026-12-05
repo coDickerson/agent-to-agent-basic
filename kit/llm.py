@@ -15,37 +15,36 @@ A sentence with no tag keeps the previous one's emotion. Tags with names we don'
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import AsyncIterator
 
 from openai import AsyncOpenAI
+
+from .config import settings
 
 DEFAULT_GAIN = 0.8
 TAG = re.compile(r"\[\s*([a-zA-Z_]+)(?:\s*[=:\s]\s*([0-9]*\.?[0-9]+))?\s*\]")
 SENTENCE_END = re.compile(r"[.!?…]+[\"')\]]*\s+")
 
 
-LLM_KEYS = ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY")
-
-
 def provider() -> tuple[str, str | None, str]:
-    """The first LLM key that's set wins: (key name, base URL, default model). All three speak the OpenAI API."""
-    if os.environ.get("GROQ_API_KEY"):
-        return "GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"
-    if os.environ.get("GEMINI_API_KEY"):
-        return "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite"
+    """The first LLM key that's set wins: (the key, base URL, default model). All three speak the OpenAI API."""
+    s = settings()
+    if s.groq_api_key:
+        return s.groq_api_key, "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"
+    if s.gemini_api_key:
+        return s.gemini_api_key, "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.5-flash-lite"
     # OpenAI, or any OpenAI-compatible server (Together, a local model...) set with OPENAI_BASE_URL.
-    return "OPENAI_API_KEY", os.environ.get("OPENAI_BASE_URL") or None, "gpt-4.1-mini"
+    return s.openai_api_key, s.openai_base_url or None, "gpt-4.1-mini"
 
 
 def model() -> str:
-    return os.environ.get("LLM_MODEL") or provider()[2]
+    return settings().llm_model or provider()[2]
 
 
 def client() -> AsyncOpenAI:
     key, base_url, _ = provider()
-    return AsyncOpenAI(api_key=os.environ[key], base_url=base_url)
+    return AsyncOpenAI(api_key=key, base_url=base_url)
 
 
 def emotion_rules(emotions: list[str]) -> str:

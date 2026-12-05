@@ -1,6 +1,6 @@
 """A voice agent you can talk to, whose voice acts out every sentence.
 
-    python voice_agent.py          then open http://localhost:7860
+    python -m apps.voice_agent     then open http://localhost:7860
 
     you talk ──► Flux STT ──► LLM ──► steering TTS ──► you hear it
                   "ears"     writes the reply and    says each sentence
@@ -17,11 +17,11 @@ Make it yours: change the settings below. Everything else is plumbing in kit/.
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 
 from kit import llm
-from kit.app import Session, serve
+from kit.app import Session
+from kit.config import settings
 from kit.stt import Ears
 
 # -- make it yours --------------------------------------------------------------------------------
@@ -47,7 +47,7 @@ class VoiceAgent(Session):
         self.history = [{"role": "system", "content": PERSONA + "\n\n" + llm.emotion_rules(self.emotions)}]
         self.reply_task: asyncio.Task | None = None
         self.quiet_until = 0.0  # without barge-in: the mic is muted until then
-        self.ears = Ears(os.environ["DEEPGRAM_API_KEY"], self.heard)
+        self.ears = Ears(settings().deepgram_api_key, self.heard)
         self.ears.start()
         await self.send_json({
             "type": "ready", "steering": self.tts.steering, "llm": llm.model(), "barge_in": BARGE_IN,
@@ -144,6 +144,3 @@ class VoiceAgent(Session):
         if hasattr(self, "ears"):
             await self.ears.close()
 
-
-if __name__ == "__main__":
-    serve(VoiceAgent, page="voice-agent", port=7860)

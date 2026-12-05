@@ -16,10 +16,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from collections.abc import AsyncIterator
 
 import aiohttp
+
+from .config import settings
 
 log = logging.getLogger("kit")
 
@@ -40,26 +41,24 @@ class Tts:
         self.note = ""  # why steering is off
         self.dials: dict[str, str] = {}  # every dial the gateway has: name -> group (emotion, accent, character)
         self.ranges: dict[str, dict] = {}  # name -> its /dials entry: group, min, max, suggested
-        self.voices: list[str] = []
         self._contexts: dict[str, str] = {}  # voice -> last x-context-id, so the voice carries over
         self._http: aiohttp.ClientSession | None = None
 
     @classmethod
     async def from_env(cls) -> Tts:
-        tts = cls(os.environ["DEEPGRAM_API_KEY"], os.environ.get("STEER_URL", ""),
-                  os.environ.get("STEER_TOKEN", ""))
+        s = settings()
+        tts = cls(s.deepgram_api_key, s.steer_url, s.steer_token)
         await tts.connect()
         return tts
 
     async def connect(self) -> None:
-        """Check the gateway and load its voices and dials. Falls back to plain Flux TTS if it can't."""
+        """Check the gateway and load its dials. Falls back to plain Flux TTS if it can't."""
         if not (self.steer_url and self.steer_token):
             self.note = "STEER_URL and STEER_TOKEN aren't set"
             return
         try:
             self.ranges = {d["name"]: d for d in (await self._get("/dials"))["dials"]}
             self.dials = {name: d.get("group", "") for name, d in self.ranges.items()}
-            self.voices = (await self._get("/voices"))["voices"]
             self.steering = True
         except Exception as e:
             self.note = str(e) or type(e).__name__

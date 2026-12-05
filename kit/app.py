@@ -1,14 +1,16 @@
-"""The web server the starters share. You shouldn't need to touch it.
+"""The web server the apps share. You shouldn't need to touch it.
 
-It serves the page from web/ and runs one `Session` per browser tab on one WebSocket (/<page>/ws):
+It serves each app's page from its web/ folder at /<page>/, the shared page files (kit/web/) at
+/shared/, and runs one `Session` per browser tab on one WebSocket (/<page>/ws):
 
     page -> server   mic audio (binary, PCM16 16 kHz) and commands (JSON: {"type": "text", ...})
     server -> page   voice audio (binary, PCM16 24 kHz) and events (JSON: {"type": "speak", ...})
 
-A starter subclasses `Session` and fills in the hooks. The page sends a player ID (kept in the
-browser), and each player gets one session per page: their new tab takes over from their old one.
+An app subclasses `Session`, fills in the hooks and describes itself as an `App`. The page sends a
+player ID (kept in the browser), and each player gets one session per page: their new tab takes
+over from their old one.
 
-`serve()` runs one starter on your machine; `build_app()` makes the app server.py hosts on Vercel.
+`serve()` runs one app on your machine; `build_app()` makes the app server.py hosts on Vercel.
 """
 
 from __future__ import annotations
@@ -16,20 +18,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
 import sys
 import uuid
+from collections.abc import Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import load_dotenv
-
 from . import db, llm
+from .config import settings
 from .speaker import Speaker
 from .tts import Tts
 
-ROOT = Path(__file__).resolve().parent.parent
+SHARED_WEB = Path(__file__).resolve().parent / "web"  # what every page loads from /shared/
 log = logging.getLogger("kit")
 REPLACED = (4000, "another tab took over")
 
@@ -65,23 +67,25 @@ class Session:
                 pass  # the tab closed mid-send; the session is ending anyway
 
 
+@dataclass(frozen=True)
+class App:
+    """One app, as the server needs to know it. Each app's __init__.py makes one, named APP."""
+
+    page: str  # its name in the URL: the page is at /<page>/
+    session: type[Session]
+    web: Path  # the folder with its index.html, app.js and style.css
+    port: int  # where it listens when you run it by itself
+
+
 def player_id(websocket) -> str:
     """The page's player ID (?player=), or a fresh one if it sent none or something odd."""
     player = websocket.query_params.get("player", "")
     return player if re.fullmatch(r"[0-9a-f-]{8,64}", player) else uuid.uuid4().hex
 
 
-def missing_keys() -> list[str]:
-    missing = [] if os.environ.get("DEEPGRAM_API_KEY") else ["DEEPGRAM_API_KEY"]
-    if not any(os.environ.get(k) for k in llm.LLM_KEYS):
-        missing.append("an LLM key (GROQ_API_KEY, GEMINI_API_KEY or OPENAI_API_KEY)")
-    return missing
-
-
-def build_app(pages: dict[str, type[Session]]):
-    """The Starlette app: each page (its folder in web/) gets its own /<page>/ws and /<page>/status.
-    `/` goes to the first page. The TTS client is made on first use and shared by every page."""
-    load_dotenv(ROOT / ".env")
+def build_app(apps: Sequence[App]):
+    """The Starlette app: each app gets its page at /<page>/, with its own /<page>/ws and /<page>/status.
+    `/` goes to the first app. The TTS client is made on first use and shared by every app."""
     from starlette.applications import Starlette
     from starlette.responses import JSONResponse, RedirectResponse
     from starlette.routing import Mount, Route, WebSocketRoute
@@ -106,7 +110,7 @@ def build_app(pages: dict[str, type[Session]]):
     def websocket_route(page: str, session_class: type[Session]):
         async def route(websocket):
             await websocket.accept()
-            if missing := missing_keys():
+            if missing := settings().missing:
                 await websocket.close(4001, f"Server is missing {' and '.join(missing)}")
                 return
             session = session_class(websocket, await get_tts())
@@ -134,40 +138,40 @@ def build_app(pages: dict[str, type[Session]]):
         return route
 
     async def status(_request):  # what the page shows before you connect
-        if missing := missing_keys():
+        if missing := settings().missing:
             return JSONResponse({"steering": False, "note": f"missing {' and '.join(missing)}", "llm": "no LLM key"})
         tts = await get_tts()
         return JSONResponse({"steering": tts.steering, "note": tts.note, "llm": llm.model()})
 
     class Fresh(StaticFiles):
-        """web/ files, never cached: edit a file, reload the page, see the change."""
+        """Page files, never cached: edit a file, reload the page, see the change."""
 
         async def get_response(self, path, scope):
             response = await super().get_response(path, scope)
             response.headers["Cache-Control"] = "no-cache"
             return response
 
-    first = next(iter(pages))
-    routes = [Route("/", lambda _request: RedirectResponse(f"/{first}/"))]
-    for page, session_class in pages.items():
-        routes += [Route(f"/{page}/status", status),
-                   WebSocketRoute(f"/{page}/ws", websocket_route(page, session_class))]
-    routes.append(Mount("/", Fresh(directory=ROOT / "web", html=True)))
+    routes = [Route("/", lambda _request: RedirectResponse(f"/{apps[0].page}/"))]
+    for a in apps:
+        routes += [Route(f"/{a.page}/status", status),
+                   WebSocketRoute(f"/{a.page}/ws", websocket_route(a.page, a.session)),
+                   Mount(f"/{a.page}", Fresh(directory=a.web, html=True))]
+    routes.append(Mount("/shared", Fresh(directory=SHARED_WEB)))
     app = Starlette(lifespan=lifespan, routes=routes)
     app.state.get_tts = get_tts
     return app
 
 
-def serve(session_class: type[Session], page: str, port: int) -> None:
-    """Run the server for one starter on your machine. `page` is its folder in web/."""
+def serve(one: App) -> None:
+    """Run the server for one app on your machine."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    app = build_app({page: session_class})  # loads the keys
-    if missing := missing_keys():
+    app = build_app([one])
+    if missing := settings().missing:
         sys.exit(f"\nMissing {' and '.join(missing)}. Add them to Doppler (doppler run -- ...) or to .env (see .env.example).\n")
 
     import uvicorn
 
-    port = int(os.environ.get("PORT", port))
+    port = settings().port or one.port
 
     async def main():
         tts = await app.state.get_tts()  # connect up front, so the terminal says whether steering is on
@@ -175,7 +179,7 @@ def serve(session_class: type[Session], page: str, port: int) -> None:
                     else f"OFF ({tts.note}), using plain Flux TTS")
         log.info(f"\n  Steering {steering}.  LLM: {llm.model()}."
                  f"\n  Open http://localhost:{port} in Chrome (headphones help).\n")
-        config = uvicorn.Config(app, host=os.environ.get("HOST", "127.0.0.1"), port=port, log_level="warning")
+        config = uvicorn.Config(app, host=settings().host, port=port, log_level="warning")
         await uvicorn.Server(config).serve()
 
     asyncio.run(main())

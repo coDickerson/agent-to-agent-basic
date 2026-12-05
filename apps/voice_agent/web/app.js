@@ -1,4 +1,4 @@
-// The voice agent page. Every event from the server (voice_agent.py, kit/speaker.py) lights
+// The voice agent page. Every event from the server (apps/voice_agent/agent.py, kit/speaker.py) lights
 // something up: the pipeline node doing the work, the orb, the mood chip, the ribbon.
 
 import * as audio from '../shared/audio.js'

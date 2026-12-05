@@ -32,7 +32,7 @@ No Doppler? Paste the same two lines into `.env` instead (it's git-ignored).
 
 Keep the token private: don't commit it or paste it in chat.
 
-Start a starter (`doppler run -- uv run voice_agent.py`, or `uv run voice_agent.py` with a `.env`). The terminal, and the
+Start a starter (`doppler run -- uv run -m apps.voice_agent`, or `uv run -m apps.voice_agent` with a `.env`). The terminal, and the
 pill at the top right of the page, tell you what happened:
 
 - **Steering ON**: the agents' emotions change how they sound.
@@ -208,7 +208,7 @@ that sentence to `/speak` with the tag as its `dials`. The tag is never spoken.
 
 The LLM may only pick **emotion** dials (the list comes from `GET /dials` at startup). Accents
 and characters are a fixed part of who an agent is, so you set those yourself: `BASE_DIALS` in
-`voice_agent.py`, or `base_dials` on each `Agent` in `agent_to_agent.py`. They sit under every
+`apps/voice_agent/agent.py`, or `base_dials` on each `Agent` in `apps/agent_to_agent/agents.py`. They sit under every
 sentence:
 
 ```python

@@ -1,16 +1,14 @@
-"""All three starters in one app, for hosting (Vercel runs this file's `app`).
+"""All the apps in one server, for hosting (Vercel runs this file's `app`).
 
-    /accent-game/      accent_game.py      (/ goes here)
-    /voice-agent/      voice_agent.py
-    /agent-to-agent/   agent_to_agent.py
+    /accent-game/      apps/accent_game      (/ goes here)
+    /voice-agent/      apps/voice_agent
+    /agent-to-agent/   apps/agent_to_agent
 
-On your machine, run a starter file instead (uv run voice_agent.py). To try this app locally:
+On your machine, run one app instead (uv run -m apps.voice_agent). To try this server locally:
 uv run uvicorn server:app --port 3000
 """
 
-from accent_game import AccentGame
-from agent_to_agent import AgentToAgent
+from apps import accent_game, agent_to_agent, voice_agent
 from kit.app import build_app
-from voice_agent import VoiceAgent
 
-app = build_app({"accent-game": AccentGame, "voice-agent": VoiceAgent, "agent-to-agent": AgentToAgent})
+app = build_app([accent_game.APP, voice_agent.APP, agent_to_agent.APP])
