@@ -12,6 +12,7 @@ export const ICONS = {
     mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
     stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/>',
     play: '<path d="M8 5.5v13l10.5-6.5z"/>',
+    replay: '<path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4.5v4.2h4.2"/>',
     keyboard: '<rect x="3" y="6" width="18" height="12" rx="2.5"/><path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M8 14h8"/>',
     send: '<path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5"/>',
     clapper: '<path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 9l1.6-4.2 14.2 2.4L20 9M9 5.5l2 3.5M14 6.3l2 3.4"/>',
@@ -113,7 +114,7 @@ export function showStatus({ steering, llm, note }) {
     $('#llm').textContent = llm
 }
 
-fetch('/status').then((r) => r.json()).then(showStatus).catch(() => {})
+fetch(`/${location.pathname.split('/')[1]}/status`).then((r) => r.json()).then(showStatus).catch(() => {})
 
 // -- chips -----------------------------------------------------------------------------------------
 

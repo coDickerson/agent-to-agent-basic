@@ -1,0 +1,102 @@
+main { gap: 14px; padding-bottom: 48px; }
+.status .pill b { color: var(--text); font-weight: 600; }
+
+/* the three modes */
+.modes { display: inline-flex; gap: 4px; padding: 4px; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); }
+.modes button {
+    border: 0; background: none; cursor: pointer; padding: 7px 16px; border-radius: 99px;
+    color: var(--muted); font-weight: 500; transition: color .2s, background .2s;
+}
+.modes button:hover:enabled { color: var(--text); }
+.modes button.on { background: rgba(255, 255, 255, .1); color: var(--text); }
+.modes button:disabled { cursor: default; }
+
+/* the orb and meter, with the request beside them */
+.game { display: flex; align-items: center; justify-content: center; gap: 36px; flex-wrap: wrap; padding: 0 16px; }
+.stage { display: flex; flex-direction: column; align-items: center; }
+#orb { width: min(220px, 56vw, 26vh); height: min(220px, 56vw, 26vh); margin-top: -14px; }
+
+/* the meter: one bar per clue. The fill is the dial's gain, the number on top is what a right guess is worth. */
+.meter { position: relative; display: flex; align-items: flex-end; gap: 10px; margin-top: -12px; }
+.step { --c: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 5px; font: 11px var(--mono); color: var(--muted); transition: opacity .3s, color .3s; }
+.step .bar { position: relative; width: 40px; height: 40px; border-radius: 9px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); transition: border-color .3s, box-shadow .3s; }
+.step .bar i { position: absolute; inset: auto 0 0 0; height: var(--h); background: var(--c); opacity: .3; transition: opacity .3s; }
+.step b { font-weight: 600; }
+.step.now { color: var(--text); }
+.step.now .bar { border-color: var(--c); box-shadow: 0 0 20px color-mix(in srgb, var(--c) 40%, transparent); }
+.step.now .bar i { opacity: 1; }
+.step.past { opacity: .35; }
+.step.legend { position: absolute; right: 100%; top: 0; bottom: 0; margin-right: 12px; justify-content: space-between; align-items: flex-end; }
+.step.legend b { font-weight: 400; }
+.step.legend .bar { display: none; }
+
+/* the request this clue was made with, dial name hidden */
+.request {
+    margin: 0; width: min(380px, 100%); min-height: 132px; padding: 14px 16px; border-radius: 12px;
+    background: rgba(255, 255, 255, .025); border: 1px solid var(--line);
+    font: 12px/1.6 var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word;
+}
+.request b { color: var(--text); font-weight: 600; }
+.request mark { background: color-mix(in srgb, var(--mood) 22%, transparent); color: var(--text); border-radius: 4px; padding: 1px 4px; }
+.request .note { display: block; margin-top: 6px; font-size: 11px; }
+
+.caption { min-height: 3em; font-size: 18px; }
+.verdict { margin: 0; min-height: 1.5em; font-weight: 600; text-align: center; padding: 0 16px; }
+.verdict.good { color: var(--accent); }
+.verdict.bad { color: #ff8a96; }
+
+/* the names you can guess */
+.places { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(800px, calc(100% - 24px)); }
+.place {
+    display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px 9px 11px; border-radius: 12px; cursor: pointer;
+    background: var(--panel); border: 1px solid var(--line); font-weight: 500;
+    transition: transform .12s, border-color .2s, background .2s, opacity .3s;
+}
+.place .flag { font-size: 19px; line-height: 1; }
+.place:hover:enabled { transform: translateY(-2px); border-color: rgba(255, 255, 255, .28); background: rgba(255, 255, 255, .07); }
+.place:disabled { cursor: default; opacity: .5; }
+.place.wrong { opacity: .28; text-decoration: line-through; }
+.place.answer { opacity: 1; color: #06120c; background: var(--accent); border-color: var(--accent); box-shadow: 0 0 26px rgba(19, 239, 147, .35); }
+.place.answer.missed { color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: none; }
+
+.play { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 6px; }
+.round.again { background: var(--panel); color: var(--text); border: 1px solid rgba(255, 255, 255, .18); box-shadow: none; }
+.round:disabled { opacity: .35; cursor: default; transform: none; animation: none; }
+
+/* recap and results */
+.panel {
+    width: min(760px, calc(100% - 32px)); padding: 20px 22px; border-radius: 16px;
+    background: rgba(255, 255, 255, .025); border: 1px solid var(--line);
+}
+.panel h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.panel .sub { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.panel .foot { margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.panel table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.panel th { text-align: left; font: 11px var(--mono); color: var(--muted); font-weight: 400; padding: 0 10px 8px 0; border-bottom: 1px solid var(--line); }
+.panel td { padding: 8px 10px 8px 0; border-bottom: 1px solid rgba(255, 255, 255, .04); vertical-align: middle; }
+.panel td.num, .panel th.num { text-align: right; font-family: var(--mono); }
+.panel code { font: 12px var(--mono); color: var(--text); }
+.panel .ok { color: var(--accent); }
+.panel .no { color: #ff8a96; }
+.panel tr.reveal td { color: var(--muted); }
+.panel tr.reveal code { color: var(--text); }
+.panel .dim { color: var(--muted); }
+
+.headline { margin: 0 0 16px; font-size: 15px; }
+.headline b { color: var(--accent); font-weight: 600; }
+
+/* chart: share of rounds solved by each clue, with random guessing as a grey tick */
+.chart { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; height: 170px; margin: 8px 0 6px; padding-top: 18px; border-bottom: 1px solid var(--line); }
+.col { position: relative; display: flex; justify-content: center; }
+.col .bar { position: absolute; bottom: 0; width: 24px; height: var(--h); background: var(--accent); border-radius: 4px 4px 0 0; }
+.col .val { position: absolute; bottom: calc(var(--h) + 4px); font: 600 12px var(--mono); color: var(--text); }
+.col .chance { position: absolute; bottom: var(--c); width: 44px; height: 2px; background: #8f9ac2; border-radius: 2px; }
+.col:hover .bar { filter: brightness(1.15); }
+.axis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; text-align: center; font: 11px var(--mono); color: var(--muted); margin-bottom: 4px; }
+.key { display: flex; gap: 18px; justify-content: center; font-size: 12px; color: var(--muted); margin: 10px 0 18px; }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.key .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); }
+.key .ln { width: 16px; height: 2px; border-radius: 2px; background: #8f9ac2; }
+.empty { margin: 0; color: var(--muted); }
+.panel .flag { margin-right: 7px; }
+.places .waiting { margin: 0; padding: 12px 0; color: var(--muted); font-size: 13px; text-align: center; }

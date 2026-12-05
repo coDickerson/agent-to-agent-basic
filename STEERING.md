@@ -22,27 +22,29 @@ This page shows how to use them, from the starters, from the command line and fr
 
 ## 1. Set it up
 
-Paste the two lines from the token page into `.env`:
+Add the two values from the token page to Doppler:
 
 ```bash
-STEER_URL=https://...        # exactly as the page shows it
-STEER_TOKEN=your-token-here
+doppler secrets set STEER_URL=https://... STEER_TOKEN=your-token-here   # exactly as the page shows them
 ```
 
-Keep the token private: don't commit it or paste it in chat. `.env` is already git-ignored.
+No Doppler? Paste the same two lines into `.env` instead (it's git-ignored).
 
-Start a starter (`python voice_agent.py` or `python agent_to_agent.py`). The terminal, and the
+Keep the token private: don't commit it or paste it in chat.
+
+Start a starter (`doppler run -- uv run voice_agent.py`, or `uv run voice_agent.py` with a `.env`). The terminal, and the
 pill at the top right of the page, tell you what happened:
 
 - **Steering ON**: the agents' emotions change how they sound.
 - **Steering OFF (<reason>)**: the agents use plain Flux TTS and the dials do nothing (the page
   still shows the emotions they picked). The reason is something like "bad token", "can't reach
-  the service" or "switched off". Fix `.env` and restart.
+  the service" or "switched off". Fix the values and restart.
 
-For the examples below, load your `.env` into the shell:
+For the examples below, open a shell that has the keys:
 
 ```bash
-set -a; source .env; set +a      # now $STEER_URL and $STEER_TOKEN exist
+doppler run -- $SHELL            # now $STEER_URL and $STEER_TOKEN exist (type exit to leave)
+set -a; source .env; set +a      # or, without Doppler
 ```
 
 ## 2. The HTTP API
@@ -122,19 +124,19 @@ Errors come back as JSON, `{"error": "..."}`, with one of these codes:
 | Code | Meaning | What to do |
 | --- | --- | --- |
 | 400 | A dial or voice name isn't valid, the text isn't 1 to 600 characters, or the body is malformed. | Check names against `/dials` and `/voices`, and keep `text` short. The message says which one. |
-| 401 | Missing or wrong token. | Check `STEER_TOKEN` in `.env`. |
+| 401 | Missing or wrong token. | Check `STEER_TOKEN`. |
 | 429 | You're going too fast (rate limited). | Wait a few seconds and retry slower. |
 | 502 | The service hiccuped. | Retry once. |
-| 503 | The service is busy or paused. | Wait a moment and retry. If it stays 503, remove `STEER_URL` from `.env` to use plain Flux TTS, and tell an organiser. |
+| 503 | The service is busy or paused. | Wait a moment and retry. If it stays 503, unset `STEER_URL` to use plain Flux TTS, and tell an organiser. |
 
 The starters' client (`kit/tts.py`) already retries a 429 or 503 up to three times, after 0.5 s,
-1.5 s and 4 s. If the service is still saying no, that one sentence is skipped (the page says why) and
+1.5 s and 4 s. It retries a 502 once. If the service is still saying no, that one sentence is skipped (the page says why) and
 the agent carries on.
 
 ## 3. A tiny standalone Python example
 
 This saves one steered line to a WAV file. It only needs `aiohttp` (already installed with this
-project). Save it as `steer_demo.py` and run it with `uv run steer_demo.py`.
+project). Save it as `steer_demo.py` and run it with `doppler run -- uv run steer_demo.py` (or `uv run steer_demo.py` with a `.env`).
 
 ```python
 import asyncio
@@ -144,7 +146,7 @@ import wave
 import aiohttp
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv()  # reads .env if there is one; with doppler run the keys are already set
 URL = os.environ["STEER_URL"].rstrip("/")
 HEADERS = {"Authorization": f"Bearer {os.environ['STEER_TOKEN']}"}
 
@@ -383,9 +385,9 @@ so they simply cut at 600 instead of rule 4. Follow them all if you write your o
 2. **Buffer before playing**: about 0.75 s of audio (36,000 bytes), or the whole response if it's
    shorter. Then keep playing as chunks arrive.
 3. On **429 or 503**, wait and retry: 0.5 s, then 1.5 s, then 4 s. On 502, retry once. On 400,
-   fix the request; don't retry it. (`kit/tts.py` retries 429 and 503 this way.)
+   fix the request; don't retry it. (`kit/tts.py` retries all three this way.)
 4. **Split text over 600 characters** at sentence ends, and chain the pieces.
 5. Use only names from `GET /dials` and `GET /voices`. Fetch them at startup rather than
    hard-coding them, in case the list changes.
-6. Never put the token in code, logs or commits: read `STEER_TOKEN` from `.env`.
+6. Never put the token in code, logs or commits: read `STEER_TOKEN` from the environment (Doppler or `.env`).
 

@@ -1,0 +1,10 @@
+.env
+.env.*
+.venv/
+.context/
+__pycache__/
+runs/
+out/
+*.wav
+*.mp3
+*.pcm

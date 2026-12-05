@@ -1,18 +1,31 @@
-// The connection to the server: one WebSocket (/ws) carries everything.
+// The connection to the server: one WebSocket (/<page>/ws) carries everything.
 //
 //   up:   your mic as binary PCM16 16 kHz (if `mic` is on), and JSON commands via send()
 //   down: the agents' voices as binary PCM16 24 kHz (played here), and JSON events (to on('event'))
 //
 // No UI in this file. Levels for the orbs: micLevel() and voiceLevel(), both 0..1.
+//
+// connect({ reconnect: true }) keeps the connection up: a hosted server closes it now and then (on
+// Vercel, after 5 minutes at most), so it reopens with growing, jittered waits ('reconnecting', then
+// 'reconnected'), and gives up ('close') after RETRIES tries. renew() swaps in a fresh connection on
+// purpose, at a quiet moment, before the host cuts the old one. age() is how long this one has been open.
 
 const MIC_RATE = 16000
 const VOICE_RATE = 24000
 const JITTER = 0.06 // start audio this far in the future after a gap, so network jitter doesn't click
+const RETRIES = 10 // reconnect tries before giving up: about 2 minutes
+const FINAL = new Set([4000, 4001]) // closes that reconnecting won't fix: another tab took over, the server lacks keys
 
 let ctx, socket, mic, voiceGain, voiceMeter, micMeter
 let nextTime = 0
+let keepUp = false, tries = 0, openedAt = 0, retryTimer = null
 const playing = new Set()
-const handlers = { event: [], close: [] }
+const handlers = { event: [], close: [], reconnecting: [], reconnected: [] }
+// This page's folder (/voice-agent/...): the server has one /ws per page.
+export const page = location.pathname.split('/')[1]
+// Who's playing: one ID per browser, kept across visits, so the server can find your game again.
+const player = localStorage.getItem('player') || crypto.randomUUID()
+localStorage.setItem('player', player)
 
 export const on = (kind, fn) => handlers[kind].push(fn)
 const emit = (kind, value) => handlers[kind].forEach((fn) => fn(value))
@@ -36,7 +49,8 @@ class MicToPcm extends AudioWorkletProcessor {
 }
 registerProcessor('mic-to-pcm', MicToPcm)`
 
-export async function connect({ withMic = true } = {}) {
+export async function connect({ withMic = true, reconnect = false } = {}) {
+    keepUp = reconnect
     ctx = new AudioContext()
     voiceGain = ctx.createGain()
     voiceMeter = meter(voiceGain)
@@ -56,24 +70,56 @@ export async function connect({ withMic = true } = {}) {
         mic = { stream, worklet }
     }
     ctx.resume().catch(() => {}) // browsers only allow sound after a click: call resume() from one
-    socket = await new Promise((resolve, reject) => {
-        const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
+    await open()
+}
+
+// One WebSocket. Resolves once it's open (and is then the live one), rejects if it never opens.
+function open() {
+    return new Promise((resolve, reject) => {
+        const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/${page}/ws?player=${player}`)
         ws.binaryType = 'arraybuffer'
-        ws.onopen = () => resolve(ws)
+        ws.onopen = () => { socket = ws; openedAt = Date.now(); tries = 0; resolve(ws) }
         ws.onerror = () => reject(new Error("Couldn't reach the server. Is it running?"))
         ws.onmessage = ({ data }) => {
+            if (ws !== socket) return
             if (typeof data !== 'string') return play(new Int16Array(data))
             const event = JSON.parse(data)
             if (event.type === 'flush') stopAudio()
             emit('event', event)
         }
-        ws.onclose = (e) => { if (socket === ws) { socket = null; emit('close', e.reason) } }
+        ws.onclose = (e) => {
+            if (ws !== socket) return // an old connection we already let go of
+            socket = null
+            stopAudio()
+            if (keepUp && !FINAL.has(e.code)) retry()
+            else emit('close', e.reason)
+        }
     })
 }
+
+function retry() {
+    if (tries >= RETRIES) return emit('close', "Can't reach the server. Reload the page to try again.")
+    emit('reconnecting')
+    const wait = Math.min(30000, 500 * 2 ** tries++) * (0.5 + Math.random() / 2) // 0.25-0.5 s, 0.5-1 s, ... up to 30 s
+    retryTimer = setTimeout(() => open().then(() => emit('reconnected'), retry), wait)
+}
+
+// A fresh connection now, on purpose: call it at a quiet moment, before the host cuts this one.
+export function renew() {
+    if (!socket || !keepUp) return
+    const old = socket
+    socket = null
+    old.close(1000, 'renewing')
+    open().then(() => emit('reconnected'), retry)
+}
+
+export const age = () => (socket ? Date.now() - openedAt : 0)
 
 export function disconnect() {
     const ws = socket
     socket = null
+    keepUp = false
+    clearTimeout(retryTimer)
     ws?.close()
     mic?.stream.getTracks().forEach((t) => t.stop())
     mic = micMeter = null

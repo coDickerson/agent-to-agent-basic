@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hear the dial</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+    <link rel="stylesheet" href="../shared/base.css">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="glow"></div>
+    <div class="grain"></div>
+
+    <header>
+        <img class="logo" src="../assets/deepgram-wordmark.svg" alt="Deepgram">
+        <div class="status">
+            <span class="pill" title="Round"><span>round</span><b id="round">–</b></span>
+            <span class="pill" title="Your score"><span>score</span><b id="score">0</b></span>
+            <span class="pill" title="Steering: the secret is a steering dial"><span id="steer-dot" class="dot"></span><span id="steer-label">steering</span></span>
+            <span class="pill" id="llm" title="The LLM">llm</span>
+        </div>
+    </header>
+
+    <main>
+        <nav id="modes" class="modes" aria-label="Kind of dial"></nav>
+
+        <section class="game">
+            <div class="stage">
+                <canvas id="orb"></canvas>
+                <div id="meter" class="meter" title="Each clue: how strong the dial is, and what a right guess is worth"></div>
+            </div>
+            <pre id="request" class="request" aria-label="The request this clue was made with"></pre>
+        </section>
+
+        <p id="caption" class="caption"></p>
+        <p id="verdict" class="verdict"></p>
+
+        <section id="choices" class="places"></section>
+
+        <div class="play">
+            <button id="go" class="round idle" title="Start"></button>
+            <div id="hint" class="hint"></div>
+        </div>
+
+        <section id="recap" class="panel" hidden></section>
+
+        <section id="results" class="panel results"></section>
+    </main>
+
+    <div id="toast"></div>
+    <script type="module" src="app.js"></script>
+</body>
+</html>

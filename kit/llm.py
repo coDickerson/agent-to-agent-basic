@@ -30,7 +30,7 @@ LLM_KEYS = ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY")
 
 
 def provider() -> tuple[str, str | None, str]:
-    """The first LLM key in .env wins: (key name, base URL, default model). All three speak the OpenAI API."""
+    """The first LLM key that's set wins: (key name, base URL, default model). All three speak the OpenAI API."""
     if os.environ.get("GROQ_API_KEY"):
         return "GROQ_API_KEY", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b"
     if os.environ.get("GEMINI_API_KEY"):

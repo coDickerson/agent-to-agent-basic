@@ -26,3 +26,6 @@ venv/
 .idea/
 .vscode/
 *.swp
+
+# Vercel
+.vercel/
