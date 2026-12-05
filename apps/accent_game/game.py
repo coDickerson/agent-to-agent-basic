@@ -24,7 +24,6 @@ TIDY = re.compile(r"^\s*(?:\d+[.):]|[-*•])\s*|\[[^\]]*\]")  # numbering, bulle
 class AccentGame(Session):
     async def start(self) -> None:
         self.llm = llm.client()
-        self.emotions = self.tts.emotions()
         self.modes: dict[str, dict] = {}
         for mode, info in MODES.items():  # a mode is a dial group from GET /dials, and uses every dial in it
             pool = sorted(name for name, group in self.tts.dials.items() if group == mode)
@@ -239,11 +238,10 @@ class AccentGame(Session):
             await self.give_clue()
 
     def performed(self, script: str, gain: float) -> list[tuple[str, dict[str, float]]]:
-        """A line's sentences and the exact dials each is sent with: its emotion tags, plus the secret dial.
-        In emotion mode the tags are dropped, so the secret emotion is the only one."""
-        tagger = llm.Tagger(self.emotions)
-        return [(text, {**({} if self.mode == "emotion" else tags), self.secret: gain})
-                for text, tags in tagger.feed(script) + tagger.flush()]
+        """A line's sentences and the exact dials each is sent with: the secret dial, alone, at this gain.
+        Clues and the answer are sent the same way, so the dial's gain is the only thing that changes the voice."""
+        sentences = llm.Tagger([])  # cuts the line into sentences, and drops any [tags] in it
+        return [(text, {self.secret: gain}) for text, _tags in sentences.feed(script) + sentences.flush()]
 
     async def say(self, script: str, gain: float) -> None:
         self.tts.new_chain(self.voice)  # every line on its own (no context_id), so no earlier gain carries over

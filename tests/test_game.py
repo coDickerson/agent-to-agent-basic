@@ -60,10 +60,11 @@ class Speaker:
     `plays=False`: the audio never arrives (the steering service failed)."""
 
     def __init__(self, game, plays=True):
-        self.game, self.plays, self.said = game, plays, []
+        self.game, self.plays, self.said, self.voices = game, plays, [], []
 
     async def say(self, name, voice, text, dials):
         self.said.append((text, dials))
+        self.voices.append(voice)
         if self.plays:
             await self.game.send_json({"type": "speak", "agent": name, "text": text, "dials": dials})
 
@@ -164,6 +165,23 @@ async def test_the_answer_is_never_sent_before_the_round_ends(open_game):
             assert game.secret not in json.dumps({k: v for k, v in event.items() if k != "choices"}), event
     spoken = [dials for _text, dials in game.speaker.said]
     assert [d[game.secret] for d in spoken] == SHARES  # the service still got the dial, at each clue's gain
+    await game.close()
+
+
+@pytest.mark.parametrize("mode", ["accent", "emotion", "character"])
+async def test_the_answer_is_said_like_a_clue_in_the_same_voice_with_the_secret_dial_alone(open_game, mode):
+    game, page = await open_game()
+    if mode != "accent":
+        await play(game, {"type": "mode", "mode": mode})
+    await play(game, {"type": "start"})
+    secret, top = game.secret, game.tops[game.secret]
+    await play(game, {"type": "guess", "dial": secret})
+    clue, *answer = game.speaker.said
+    assert clue[1] == {secret: round(top * SHARES[0], 3)}
+    assert len(answer) == 2 and all(dials == {secret: top} for _text, dials in answer)  # two sentences, one dial each
+    assert "[" not in "".join(text for text, _dials in answer)
+    assert set(game.speaker.voices) == {game.voice}
+    assert page.last("result")["reveal"] == [{secret: top}, {secret: top}]
     await game.close()
 
 

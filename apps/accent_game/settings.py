@@ -20,9 +20,11 @@ and no place names, nationalities, foods, sports or anything else that hints at 
 Pick everyday words with many different vowel sounds (water, better, car, dance, home, about,
 night, bird, three, today), because that's where an accent shows.
 No quotes, brackets, emoji or markdown."""
-RIGHT_FIRST, RIGHT, WRONG = "[amazed] On the very first clue!", "[excited] You got it!", "[playful_chill] Not this time."
-REVEAL = {"accent": "[confident] I'm from {name}.", "emotion": "That was {name}, at full strength.",
-          "character": "[confident] That was {name}, at full strength."}
+# What the voice says when a round ends. Like every clue, it's sent with the secret dial alone, at its top gain,
+# so it's the same voice you've been hearing. No [emotion] tags here: a second dial would change how it sounds.
+RIGHT_FIRST, RIGHT, WRONG = "On the very first clue!", "You got it!", "Not this time."
+REVEAL = {"accent": "I'm from {name}.", "emotion": "That was {name}, at full strength.",
+          "character": "That was {name}, at full strength."}
 
 NAME = "Mystery"  # what the page calls the voice
 LLM_TRIES = 2  # how often the LLM is asked for a round's lines before the round is called off

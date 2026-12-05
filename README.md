@@ -101,7 +101,7 @@ dial's top gain. The top is the dial's suggested gain from `GET /dials`: 1.0 for
 - A wrong guess crosses that choice off and brings the next, stronger clue. The round button replays the clue.
 - The page shows each clue's request, with the dial's name hidden. In character mode it shows the share instead of the gain, because a gain of 0.1 would give away `phone` or `underwater`.
 - The voice and the kind of sentence stay the same. Each clue is a fresh request (no `context_id`), so only the gain changes. The LLM writes flat lines and is never told the dial. Every line comes from the LLM: if it fails twice, the round is called off and nothing is counted.
-- When a round ends, a recap lists the exact dials behind every clue, and the voice says the answer with the dial at its top gain (with an emotion stacked on top, except in emotion mode).
+- When a round ends, a recap lists the exact dials behind every clue, and the voice says the answer with the dial at its top gain. That line is sent like the clues, with the secret dial alone, so it's the same voice you've been hearing.
 - Every round, clue and guess is saved (see [Where the game is saved](#where-the-game-is-saved)). Under the game, the results show how many rounds were solved by each clue against random guessing, and for each dial: how often it was named, the typical gain when it was (next to the gain the service suggests for it), and what it was most often mistaken for. Rounds where a clue didn't play, or that were left unfinished, are left out.
 
 ## Where the game is saved
